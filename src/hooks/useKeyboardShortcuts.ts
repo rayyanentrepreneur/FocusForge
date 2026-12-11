@@ -7,18 +7,46 @@ export function useKeyboardShortcuts() {
     setActiveTab,
     quickNewTaskModalOpen,
     setQuickNewTaskModalOpen,
+    quickNewSubjectModalOpen,
+    setQuickNewSubjectModalOpen,
+    quickNewAssignmentModalOpen,
+    setQuickNewAssignmentModalOpen,
+    quickNewExamModalOpen,
+    setQuickNewExamModalOpen,
+    quickNewDeckModalOpen,
+    setQuickNewDeckModalOpen,
+    quickNewQuizModalOpen,
+    setQuickNewQuizModalOpen,
+    quickNewDeckModalOpen,
+    setQuickNewDeckModalOpen,
+    quickNewQuizModalOpen,
+    setQuickNewQuizModalOpen,
     shortcutsModalOpen,
     setShortcutsModalOpen,
     onboardingModalOpen,
     setOnboardingModalOpen,
     authModalOpen,
     setAuthModalOpen,
-    triggerTimerAction,
+    globalSearchOpen,
+    setGlobalSearchOpen,
+    focusModeOpen,
+    setFocusModeOpen,
+    timerIsRunning,
+    timerIsPaused,
+    startTimer,
+    pauseTimer,
+    resumeTimer,
+    resetTimer,
   } = useApp();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Check if user is typing in an input, textarea, or select
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setGlobalSearchOpen(!globalSearchOpen);
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isTyping =
         target &&
@@ -27,8 +55,11 @@ export function useKeyboardShortcuts() {
           target.tagName === 'SELECT' ||
           target.isContentEditable);
 
-      // Handle Escape globally to dismiss modals or blur inputs
       if (e.key === 'Escape') {
+        if (globalSearchOpen) {
+          setGlobalSearchOpen(false);
+          return;
+        }
         if (authModalOpen) {
           setAuthModalOpen(false);
           return;
@@ -41,8 +72,32 @@ export function useKeyboardShortcuts() {
           setQuickNewTaskModalOpen(false);
           return;
         }
+        if (quickNewSubjectModalOpen) {
+          setQuickNewSubjectModalOpen(false);
+          return;
+        }
+        if (quickNewAssignmentModalOpen) {
+          setQuickNewAssignmentModalOpen(false);
+          return;
+        }
+        if (quickNewExamModalOpen) {
+          setQuickNewExamModalOpen(false);
+          return;
+        }
+        if (quickNewDeckModalOpen) {
+          setQuickNewDeckModalOpen(false);
+          return;
+        }
+        if (quickNewQuizModalOpen) {
+          setQuickNewQuizModalOpen(false);
+          return;
+        }
         if (onboardingModalOpen) {
           setOnboardingModalOpen(false);
+          return;
+        }
+        if (focusModeOpen) {
+          setFocusModeOpen(false);
           return;
         }
         if (isTyping) {
@@ -51,120 +106,189 @@ export function useKeyboardShortcuts() {
         }
       }
 
-      // If user is currently typing, do not intercept single-key navigation/actions
-      if (isTyping) {
-        return;
-      }
-
-      // Ignore if modifier keys (Ctrl/Cmd/Alt) are pressed, unless it's ? (Shift + /)
-      if (e.ctrlKey || e.metaKey || e.altKey) {
-        return;
-      }
+      if (isTyping) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const key = e.key.toLowerCase();
 
-      // Show Keyboard Shortcuts Cheat Sheet ('?' or 'Shift + /')
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
         setShortcutsModalOpen(!shortcutsModalOpen);
         return;
       }
 
-      // 'n' -> New Task modal
+      if (e.key === '/') {
+        e.preventDefault();
+        setGlobalSearchOpen(true);
+        return;
+      }
+
       if (key === 'n') {
         e.preventDefault();
         setQuickNewTaskModalOpen(true);
         return;
       }
 
-      // 't' -> Open Task List
       if (key === 't') {
         e.preventDefault();
         setActiveTab('tasks');
         return;
       }
 
-      // 's' -> Start Timer or Toggle Timer
-      if (key === 's') {
+      if (key === 'p') {
         e.preventDefault();
-        if (activeTab !== 'timer') {
-          setActiveTab('timer');
-          // Short delay to ensure timer view is active before auto-starting
-          setTimeout(() => {
-            triggerTimerAction('start');
-          }, 50);
-        } else {
-          triggerTimerAction('toggle');
-        }
+        setActiveTab('planner');
         return;
       }
 
-      // 'd' -> Open Dashboard (when not in timer) or if in timer without conflict
       if (key === 'd') {
         e.preventDefault();
         setActiveTab('dashboard');
         return;
       }
 
-      // 'h' -> Open Session History
+      if (key === 'b') {
+        e.preventDefault();
+        setActiveTab('subjects');
+        return;
+      }
+
+      if (key === 'y') {
+        e.preventDefault();
+        setActiveTab('syllabus');
+        return;
+      }
+
+      if (key === 'g') {
+        e.preventDefault();
+        setActiveTab('assignments');
+        return;
+      }
+
+      if (key === 'm') {
+        e.preventDefault();
+        setActiveTab('timetable');
+        return;
+      }
+
+      if (key === 'e') {
+        e.preventDefault();
+        setActiveTab('exams');
+        return;
+      }
+
+      if (key === 'o') {
+        e.preventDefault();
+        setActiveTab('notes');
+        return;
+      }
+
+      if (key === 'c') {
+        e.preventDefault();
+        setActiveTab('flashcards');
+        return;
+      }
+
+      if (key === 'q') {
+        e.preventDefault();
+        setActiveTab('quizzes');
+        return;
+      }
+
+      if (key === 'l') {
+        e.preventDefault();
+        setActiveTab('materials');
+        return;
+      }
+
       if (key === 'h') {
         e.preventDefault();
         setActiveTab('history');
         return;
       }
 
-      // 'a' -> Open Analytics
       if (key === 'a') {
         e.preventDefault();
         setActiveTab('analytics');
         return;
       }
 
-      // ',' -> Open Settings
+      if (key === 'w') {
+        e.preventDefault();
+        setActiveTab('review');
+        return;
+      }
+
       if (e.key === ',') {
         e.preventDefault();
         setActiveTab('settings');
         return;
       }
 
-      // Timer View Specific Controls
-      if (activeTab === 'timer') {
-        // Spacebar toggles start / pause
+      if (key === 'f') {
+        e.preventDefault();
+        setFocusModeOpen(!focusModeOpen);
+        return;
+      }
+
+      if (key === 's') {
+        e.preventDefault();
+        if (activeTab !== 'timer') {
+          setActiveTab('timer');
+          if (!timerIsRunning) startTimer();
+          else if (timerIsPaused) resumeTimer();
+        } else {
+          if (timerIsRunning && !timerIsPaused) pauseTimer();
+          else if (timerIsPaused) resumeTimer();
+          else startTimer();
+        }
+        return;
+      }
+
+      if (activeTab === 'timer' || focusModeOpen) {
         if (e.code === 'Space') {
           e.preventDefault();
-          triggerTimerAction('toggle');
+          if (timerIsRunning && !timerIsPaused) pauseTimer();
+          else if (timerIsPaused) resumeTimer();
+          else startTimer();
           return;
         }
-
-        // 'r' -> Reset timer
-        if (key === 'r') {
+        if (key === 'r' && !focusModeOpen) {
           e.preventDefault();
-          triggerTimerAction('reset');
-          return;
-        }
-
-        // 'x' -> Log distraction
-        if (key === 'x') {
-          e.preventDefault();
-          triggerTimerAction('distract');
+          resetTimer();
           return;
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     activeTab,
     setActiveTab,
     quickNewTaskModalOpen,
     setQuickNewTaskModalOpen,
+    quickNewSubjectModalOpen,
+    setQuickNewSubjectModalOpen,
+    quickNewAssignmentModalOpen,
+    setQuickNewAssignmentModalOpen,
+    quickNewExamModalOpen,
+    setQuickNewExamModalOpen,
     shortcutsModalOpen,
     setShortcutsModalOpen,
     onboardingModalOpen,
     setOnboardingModalOpen,
-    triggerTimerAction,
+    authModalOpen,
+    setAuthModalOpen,
+    globalSearchOpen,
+    setGlobalSearchOpen,
+    focusModeOpen,
+    setFocusModeOpen,
+    timerIsRunning,
+    timerIsPaused,
+    startTimer,
+    pauseTimer,
+    resumeTimer,
+    resetTimer,
   ]);
 }

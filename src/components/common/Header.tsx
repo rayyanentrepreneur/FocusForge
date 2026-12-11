@@ -1,22 +1,42 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Flame,
-  Moon,
-  Plus,
-  Sun,
-  Play,
-  Keyboard,
+  BarChart3,
+  BookOpen,
+  CalendarClock,
+  CalendarDays,
+  CheckSquare,
+  ChevronDown,
+  ClipboardCheck,
   Cloud,
   CloudOff,
-  RefreshCw,
+  FileText,
+  FolderOpen,
+  GraduationCap,
+  HelpCircle,
+  History,
+  Keyboard,
+  Layers,
+  LayoutDashboard,
+  ListChecks,
   LogIn,
   LogOut,
-  CheckCircle2,
-  AlertCircle,
+  Menu,
+  Moon,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  StickyNote,
+  Sun,
+  Timer,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { calculateStudyStreak } from '../../utils/analytics';
+import { useToast } from '../../context/ToastContext';
+import { ActiveTab } from '../../types';
 
 export const Header: React.FC = () => {
   const {
@@ -24,10 +44,18 @@ export const Header: React.FC = () => {
     setActiveTab,
     settings,
     toggleTheme,
-    sessions,
     setQuickNewTaskModalOpen,
+    setQuickNewSubjectModalOpen,
+    setQuickNewAssignmentModalOpen,
+    setQuickNewExamModalOpen,
+    setQuickNewDeckModalOpen,
+    setQuickNewQuizModalOpen,
+    addNote,
+    openNoteDetail,
     setShortcutsModalOpen,
+    setGlobalSearchOpen,
     currentUser,
+    guestMode,
     signOutUser,
     setAuthModalOpen,
     setAuthModalTab,
@@ -36,12 +64,60 @@ export const Header: React.FC = () => {
     pendingSyncCount,
     lastSyncedAt,
     syncNow,
+    timerIsRunning,
+    timerIsPaused,
+    timerRemainingMs,
+    startTimer,
+    pauseTimer,
+    resumeTimer,
+    setSelectedSubjectId,
+    setSelectedChapterId,
+    setSelectedExamId,
+    setSelectedNoteId,
+    setSelectedDeckId,
+    setSelectedQuizId,
+    setSelectedMaterialId,
   } = useApp();
 
+  const { showToast } = useToast();
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
+  const [quickActionsOpen, setQuickActionsOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [manualSyncing, setManualSyncing] = useState(false);
 
-  const { currentStreak } = calculateStudyStreak(sessions);
+  useEffect(() => {
+    const onToggleDrawer = () => setMobileMenuOpen((prev) => !prev);
+    window.addEventListener('ff:toggle-mobile-drawer', onToggleDrawer);
+    return () => window.removeEventListener('ff:toggle-mobile-drawer', onToggleDrawer);
+  }, []);
+
+  useEffect(() => {
+    if (!syncMenuOpen && !quickActionsOpen && !mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setSyncMenuOpen(false);
+        setQuickActionsOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [syncMenuOpen, quickActionsOpen, mobileMenuOpen]);
+
+  const navigateFromDrawer = (tab: ActiveTab) => {
+    if (tab !== 'subjects') {
+      setSelectedSubjectId(null);
+      setSelectedChapterId(null);
+    }
+    if (tab !== 'exams') setSelectedExamId(null);
+    if (tab !== 'notes') setSelectedNoteId(null);
+    if (tab !== 'flashcards') setSelectedDeckId(null);
+    if (tab !== 'quizzes') setSelectedQuizId(null);
+    if (tab !== 'materials') setSelectedMaterialId(null);
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
+  };
 
   const getPageTitle = () => {
     switch (activeTab) {
@@ -49,14 +125,36 @@ export const Header: React.FC = () => {
         return 'Dashboard';
       case 'tasks':
         return 'My Tasks';
+      case 'planner':
+        return 'Study Planner';
       case 'timer':
         return 'Focus Timer';
-      case 'history':
-        return 'Session History';
+      case 'subjects':
+        return 'Subjects';
+      case 'syllabus':
+        return 'Syllabus Tracker';
+      case 'assignments':
+        return 'Assignments';
+      case 'timetable':
+        return 'Class Timetable';
+      case 'exams':
+        return 'Exam Planner';
+      case 'notes':
+        return 'Notes';
+      case 'flashcards':
+        return 'Flashcards';
+      case 'quizzes':
+        return 'Quizzes';
+      case 'materials':
+        return 'Study Materials';
       case 'analytics':
-        return 'Analytics & Insights';
+        return 'Analytics';
+      case 'review':
+        return 'Weekly Review';
+      case 'history':
+        return 'Study History';
       case 'settings':
-        return 'Settings & Data';
+        return 'Settings';
       default:
         return 'FocusForge';
     }
@@ -66,6 +164,13 @@ export const Header: React.FC = () => {
     setManualSyncing(true);
     try {
       await syncNow();
+      showToast({ title: 'Cloud sync complete', variant: 'success' });
+    } catch {
+      showToast({
+        title: 'Sync paused',
+        description: 'Changes remain saved locally and will retry automatically.',
+        variant: 'error',
+      });
     } finally {
       setManualSyncing(false);
     }
@@ -81,88 +186,186 @@ export const Header: React.FC = () => {
     return lastSyncedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
+  const mins = Math.floor(timerRemainingMs / 60000);
+  const secs = Math.floor((timerRemainingMs % 60000) / 1000);
+  const timerFormatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+  const quickActions = [
+    {
+      label: 'New Task',
+      icon: CheckSquare,
+      shortcut: 'N',
+      action: () => setQuickNewTaskModalOpen(true),
+    },
+    {
+      label: 'New Note',
+      icon: StickyNote,
+      action: () => {
+        const created = addNote({ title: 'Untitled Note' });
+        openNoteDetail(created.id);
+      },
+    },
+    {
+      label: 'New Subject',
+      icon: BookOpen,
+      action: () => setQuickNewSubjectModalOpen(true),
+    },
+    {
+      label: 'New Assignment',
+      icon: FileText,
+      action: () => setQuickNewAssignmentModalOpen(true),
+    },
+    {
+      label: 'New Exam',
+      icon: GraduationCap,
+      action: () => setQuickNewExamModalOpen(true),
+    },
+    {
+      label: 'New Flashcard Deck',
+      icon: Layers,
+      action: () => {
+        setActiveTab('flashcards');
+        setQuickNewDeckModalOpen(true);
+      },
+    },
+    {
+      label: 'New Quiz',
+      icon: HelpCircle,
+      action: () => {
+        setActiveTab('quizzes');
+        setQuickNewQuizModalOpen(true);
+      },
+    },
+    {
+      label: timerIsRunning && !timerIsPaused ? 'Open Focus Timer' : 'Start Focus Session',
+      icon: Timer,
+      shortcut: 'S',
+      action: () => {
+        if (!timerIsRunning) startTimer();
+        else if (timerIsPaused) resumeTimer();
+        setActiveTab('timer');
+      },
+    },
+  ];
+
+  const drawerGroups: { title: string; items: { id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] }[] = [
+    {
+      title: 'Workspace',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'timer', label: 'Focus Timer', icon: Timer },
+        { id: 'tasks', label: 'My Tasks', icon: CheckSquare },
+        { id: 'planner', label: 'Study Planner', icon: CalendarDays },
+      ],
+    },
+    {
+      title: 'Academics',
+      items: [
+        { id: 'subjects', label: 'Subjects', icon: BookOpen },
+        { id: 'syllabus', label: 'Syllabus Tracker', icon: ListChecks },
+        { id: 'assignments', label: 'Assignments', icon: FileText },
+        { id: 'timetable', label: 'Class Timetable', icon: CalendarClock },
+        { id: 'exams', label: 'Exam Planner', icon: GraduationCap },
+      ],
+    },
+    {
+      title: 'Learning',
+      items: [
+        { id: 'notes', label: 'Notes', icon: StickyNote },
+        { id: 'flashcards', label: 'Flashcards', icon: Layers },
+        { id: 'quizzes', label: 'Quizzes', icon: HelpCircle },
+        { id: 'materials', label: 'Study Materials', icon: FolderOpen },
+      ],
+    },
+    {
+      title: 'Progress & Account',
+      items: [
+        { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+        { id: 'history', label: 'Study History', icon: History },
+        { id: 'review', label: 'Weekly Review', icon: ClipboardCheck },
+        { id: 'settings', label: 'Settings', icon: Settings },
+      ],
+    },
+  ];
+
+  const displayName =
+    currentUser?.displayName || settings.studentName || currentUser?.email?.split('@')[0] || 'Student';
+
   return (
     <>
-      {/* Offline Alert Strip */}
       {!isOnline && (
-        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-1.5 flex items-center justify-between text-xs text-amber-600 dark:text-amber-400">
-          <div className="flex items-center gap-2">
+        <div className="bg-neutral-100 dark:bg-neutral-900 border-b border-neutral-200 dark:border-neutral-800 px-4 sm:px-6 py-1 flex items-center justify-between text-xs text-neutral-700 dark:text-neutral-300">
+          <div className="flex items-center gap-2 min-w-0">
             <WifiOff className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              <strong>Offline Mode Active:</strong> All task updates and study sessions are saved locally and will automatically sync to Firestore when connection is restored.
+            <span className="truncate">
+              Offline mode active. Changes are saved locally and will sync on reconnection.
             </span>
           </div>
           {pendingSyncCount > 0 && (
-            <span className="font-mono font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px]">
-              {pendingSyncCount} change{pendingSyncCount === 1 ? '' : 's'} queued
+            <span className="font-mono text-[11px] shrink-0 ml-2">
+              {pendingSyncCount} queued
             </span>
           )}
         </div>
       )}
 
-      <header className="h-16 border-b border-slate-200 dark:border-slate-800/80 bg-white/80 dark:bg-[#0B0F19]/80 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
-        {/* Zone 1: Current Breadcrumb & Wordmark */}
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 text-sm">
-            <span className="font-semibold text-slate-900 dark:text-white truncate">
-              {getPageTitle()}
-            </span>
-            <span className="text-slate-400 dark:text-slate-600 hidden sm:inline" aria-hidden="true">
-              /
-            </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">
-              FocusForge
-            </span>
-          </div>
+      <header className="h-12 sm:h-14 border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0A0A0A] px-3.5 sm:px-6 flex items-center justify-between gap-2.5 sticky top-0 z-20 shrink-0">
+        {/* Left: Mobile Drawer Trigger + Page Title */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            onClick={() => setMobileMenuOpen(true)}
+            className="md:hidden p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white rounded-md border border-neutral-200 dark:border-neutral-800"
+            aria-label="Open navigation menu"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          <span className="font-semibold text-sm sm:text-base tracking-tight text-neutral-950 dark:text-white truncate">
+            {getPageTitle()}
+          </span>
         </div>
 
-        {/* Zone 2: Streak Indicator & Quick Stats */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          {currentStreak > 0 && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-500/10 border border-amber-200/60 dark:border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-medium">
-              <Flame className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-              <span className="tabular-nums font-mono font-semibold">{currentStreak}</span>
-              <span className="hidden sm:inline">day streak</span>
-            </div>
-          )}
+        {/* Right: Actions */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Global Search */}
+          <button
+            onClick={() => setGlobalSearchOpen(true)}
+            className="inline-flex items-center gap-2 px-2.5 py-1.5 min-h-[36px] text-xs text-neutral-500 hover:text-neutral-950 dark:hover:text-white border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-50 dark:hover:bg-neutral-900 transition-colors"
+            title="Search (/ or Cmd+K)"
+            aria-label="Global search"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Search</span>
+            <kbd className="hidden lg:inline text-[10px] font-mono text-neutral-400">/</kbd>
+          </button>
 
-          {/* Sync Status Badge (Interactive dropdown for logged in, or info for guest) */}
+          {/* Sync Status */}
           <div className="relative">
             {currentUser ? (
               <button
-                onClick={() => setSyncMenuOpen(!syncMenuOpen)}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
-                  !isOnline
-                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800/60 text-amber-700 dark:text-amber-300'
-                    : syncStatus === 'syncing' || manualSyncing
-                    ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-300 dark:border-purple-800/60 text-purple-700 dark:text-purple-300'
-                    : pendingSyncCount > 0
-                    ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-300 dark:border-blue-800/60 text-blue-700 dark:text-blue-300'
-                    : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
-                }`}
+                onClick={() => {
+                  setQuickActionsOpen(false);
+                  setSyncMenuOpen((prev) => !prev);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-900 transition-colors"
                 title="Cloud Sync Status"
+                aria-label="Cloud sync status"
               >
                 {!isOnline ? (
-                  <>
-                    <CloudOff className="w-3.5 h-3.5 text-amber-500" />
-                    <span className="hidden sm:inline">Offline</span>
-                    {pendingSyncCount > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-amber-200 dark:bg-amber-900/60 font-mono text-[10px]">
-                        {pendingSyncCount}
-                      </span>
-                    )}
-                  </>
+                  <CloudOff className="w-3.5 h-3.5" />
                 ) : syncStatus === 'syncing' || manualSyncing ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 text-purple-500 animate-spin" />
-                    <span className="hidden sm:inline">Syncing...</span>
-                  </>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <>
-                    <Cloud className="w-3.5 h-3.5 text-emerald-500" />
-                    <span className="hidden sm:inline">Synced</span>
-                  </>
+                  <Cloud className="w-3.5 h-3.5" />
                 )}
+                <span className="hidden sm:inline">
+                  {!isOnline
+                    ? 'Offline'
+                    : syncStatus === 'syncing' || manualSyncing
+                    ? 'Syncing'
+                    : pendingSyncCount > 0
+                    ? `${pendingSyncCount} queued`
+                    : 'Synced'}
+                </span>
               </button>
             ) : (
               <button
@@ -170,152 +373,261 @@ export const Header: React.FC = () => {
                   setAuthModalTab('login');
                   setAuthModalOpen(true);
                 }}
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
-                title="Stored locally in browser. Sign in to sync across devices."
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-900 transition-colors"
               >
-                <CloudOff className="w-3.5 h-3.5 text-slate-400" />
-                <span>Local Only</span>
+                <LogIn className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sign In</span>
               </button>
             )}
 
-            {/* Sync Menu Dropdown Popover */}
             {syncMenuOpen && currentUser && (
               <>
-                <div
-                  className="fixed inset-0 z-30"
-                  onClick={() => setSyncMenuOpen(false)}
-                />
-                <div className="absolute right-0 mt-2 w-72 rounded-xl bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800 shadow-xl p-3 z-40 text-xs animate-in fade-in zoom-in-95 duration-100">
-                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
-                    <span className="font-bold text-slate-900 dark:text-white">Firestore Sync Engine</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                        isOnline
-                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                      }`}
-                    >
-                      {isOnline ? 'Online' : 'Offline'}
+                <div className="fixed inset-0 z-30" onClick={() => setSyncMenuOpen(false)} />
+                <div className="absolute right-0 mt-2 w-64 rounded-md bg-white dark:bg-[#111111] border border-neutral-200 dark:border-neutral-800 shadow-lg p-3.5 z-40 text-xs space-y-3 animate-ff-modal">
+                  <div className="flex items-center justify-between pb-2 border-b border-neutral-100 dark:border-neutral-800">
+                    <span className="font-semibold text-neutral-950 dark:text-white">
+                      Cloud Sync
                     </span>
+                    <span className="text-neutral-500">{isOnline ? 'Online' : 'Offline'}</span>
                   </div>
-
-                  <div className="space-y-1.5 text-slate-600 dark:text-slate-400 mb-3">
-                    <div className="flex justify-between">
-                      <span>Account:</span>
-                      <span className="font-mono text-slate-900 dark:text-white truncate max-w-[140px]">
-                        {currentUser.email || currentUser.displayName || 'User'}
+                  <div className="space-y-1.5 text-neutral-600 dark:text-neutral-400">
+                    <div className="flex justify-between gap-2">
+                      <span>Account</span>
+                      <span className="font-mono text-neutral-950 dark:text-white truncate">
+                        {currentUser.email || currentUser.displayName}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span>Queue Status:</span>
-                      <span className="font-medium text-slate-900 dark:text-white">
-                        {pendingSyncCount === 0
-                          ? 'All changes uploaded'
-                          : `${pendingSyncCount} action(s) waiting`}
+                      <span>Pending queue</span>
+                      <span className="font-mono text-neutral-950 dark:text-white">
+                        {pendingSyncCount}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span>Last sync:</span>
-                      <span className="font-mono text-slate-900 dark:text-white">
+                      <span>Last synced</span>
+                      <span className="font-mono text-neutral-950 dark:text-white">
                         {formatLastSync()}
                       </span>
                     </div>
                   </div>
-
                   <button
                     onClick={handleManualSync}
                     disabled={!isOnline || manualSyncing}
-                    className="w-full py-1.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-medium flex items-center justify-center gap-1.5 transition-colors"
+                    className="w-full py-2 px-3 rounded-md bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${manualSyncing ? 'animate-spin' : ''}`} />
-                    <span>{manualSyncing ? 'Synchronizing...' : 'Sync Now'}</span>
+                    <span>{manualSyncing ? 'Syncing...' : 'Sync Now'}</span>
                   </button>
                 </div>
               </>
             )}
           </div>
 
-          {/* Keyboard Shortcuts Guide Button */}
+          {/* Theme Toggle */}
+          <button
+            onClick={toggleTheme}
+            aria-label={settings.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-colors"
+          >
+            {settings.theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+
+          {/* Shortcuts Button */}
           <button
             onClick={() => setShortcutsModalOpen(true)}
             title="Keyboard shortcuts (?)"
             aria-label="Keyboard shortcuts"
-            className="p-2 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors hidden sm:inline-flex items-center gap-1.5 text-xs font-medium"
+            className="hidden sm:inline-flex p-2 min-w-[36px] min-h-[36px] items-center justify-center rounded-md text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-colors"
           >
             <Keyboard className="w-4 h-4" />
-            <kbd className="text-[10px] px-1 py-0.2 rounded bg-slate-200 dark:bg-slate-800 font-mono text-slate-500 dark:text-slate-400">
-              ?
-            </kbd>
           </button>
 
-          {/* Theme Toggle Button */}
-          <button
-            onClick={toggleTheme}
-            aria-label={settings.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="p-2 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors"
-          >
-            {settings.theme === 'dark' ? (
-              <Sun className="w-4 h-4" />
-            ) : (
-              <Moon className="w-4 h-4" />
-            )}
-          </button>
-
-          {/* Firebase Authentication Cloud Profile */}
-          {currentUser ? (
-            <div className="flex items-center gap-1.5 pl-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300 max-w-[80px] truncate hidden md:inline">
-                {currentUser.displayName || currentUser.email?.split('@')[0]}
-              </span>
-              <button
-                onClick={signOutUser}
-                title="Sign out of FocusForge"
-                className="p-1.5 text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 rounded-lg transition-colors"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ) : (
+          {/* Quick Actions Dropdown */}
+          <div className="relative">
             <button
               onClick={() => {
-                setAuthModalTab('login');
-                setAuthModalOpen(true);
+                setSyncMenuOpen(false);
+                setQuickActionsOpen((prev) => !prev);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/40 rounded-lg transition-colors border border-purple-200/80 dark:border-purple-800/50"
-              title="Sign in with Email or Google to sync data"
+              aria-expanded={quickActionsOpen}
+              aria-haspopup="menu"
+              aria-label="Quick actions"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 min-h-[36px] text-xs font-medium border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-50 dark:hover:bg-neutral-900 rounded-md transition-colors"
             >
-              <LogIn className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-              <span>Sign In</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Quick Add</span>
+              <ChevronDown className="w-3 h-3 text-neutral-400 hidden sm:inline" />
             </button>
-          )}
 
-          {/* Quick Add Task */}
-          <button
-            onClick={() => setQuickNewTaskModalOpen(true)}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700/80 rounded-lg transition-colors border border-slate-200 dark:border-slate-700/50"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Task</span>
-            <kbd className="text-[10px] px-1 py-0.2 rounded bg-slate-200 dark:bg-slate-700 font-mono text-slate-500 dark:text-slate-300">
-              N
-            </kbd>
-          </button>
+            {quickActionsOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setQuickActionsOpen(false)} />
+                <div
+                  role="menu"
+                  aria-label="Quick create actions"
+                  className="absolute right-0 mt-2 w-56 rounded-md bg-white dark:bg-[#111111] border border-neutral-200 dark:border-neutral-800 shadow-lg py-1.5 z-40 text-xs animate-ff-modal"
+                >
+                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                    Create &amp; Focus
+                  </div>
+                  {quickActions.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.label}
+                        role="menuitem"
+                        onClick={() => {
+                          setQuickActionsOpen(false);
+                          item.action();
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-900 hover:text-neutral-950 dark:hover:text-white transition-colors"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <Icon className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.shortcut && (
+                          <kbd className="text-[10px] font-mono text-neutral-400">{item.shortcut}</kbd>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
 
-          {/* Zone 3: Primary Action Button */}
-          {activeTab !== 'timer' && (
+          {/* Primary Action / Active Timer Pill */}
+          {timerIsRunning && !timerIsPaused ? (
             <button
-              onClick={() => setActiveTab('timer')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 rounded-lg shadow-xs shadow-purple-900/20 transition-all hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
+              onClick={() => (activeTab === 'timer' ? pauseTimer() : setActiveTab('timer'))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-mono font-semibold bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded-md hover:bg-neutral-800 dark:hover:bg-neutral-200 transition-colors whitespace-nowrap"
             >
-              <Play className="w-3.5 h-3.5 fill-white" />
-              <span>Start Focus</span>
-              <kbd className="text-[10px] px-1 py-0.2 rounded bg-white/20 text-white/90 font-mono hidden md:inline">
-                S
-              </kbd>
+              <Pause className="w-3.5 h-3.5" />
+              <span>{timerFormatted}</span>
             </button>
-          )}
+          ) : activeTab !== 'timer' ? (
+            <button
+              onClick={() => {
+                if (timerIsPaused) {
+                  resumeTimer();
+                } else {
+                  startTimer();
+                }
+                setActiveTab('timer');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded-md hover:bg-neutral-800 dark:hover:bg-neutral-200 transition-colors whitespace-nowrap"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{timerIsPaused ? 'Resume' : 'Start Focus'}</span>
+              <span className="sm:hidden">Focus</span>
+            </button>
+          ) : null}
         </div>
       </header>
+
+      {/* Mobile Slide-Over Drawer */}
+      {mobileMenuOpen && (
+        <div className="md:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            className="relative w-72 max-w-[85vw] h-full bg-white dark:bg-[#0A0A0A] border-r border-neutral-200 dark:border-neutral-800 flex flex-col z-10 animate-ff-drawer"
+          >
+            <div className="h-14 px-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-md bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 flex items-center justify-center text-xs font-bold">
+                  FF
+                </div>
+                <span className="font-semibold text-sm text-neutral-950 dark:text-white">
+                  FocusForge
+                </span>
+              </div>
+              <button
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close navigation menu"
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-neutral-500 hover:text-neutral-950 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-5">
+              {drawerGroups.map((group) => (
+                <div key={group.title} className="space-y-1">
+                  <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-400">
+                    {group.title}
+                  </div>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => navigateFromDrawer(item.id)}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] rounded-md text-xs text-left transition-colors ${
+                          isActive
+                            ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 font-semibold'
+                            : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900 font-medium'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+
+            <div className="p-3.5 border-t border-neutral-200 dark:border-neutral-800 space-y-2.5 shrink-0">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-medium text-neutral-950 dark:text-white truncate">
+                    {displayName}
+                  </div>
+                  <div className="text-[11px] text-neutral-500 truncate">
+                    {currentUser
+                      ? currentUser.email || 'Cloud synced'
+                      : guestMode
+                      ? 'Local guest mode'
+                      : 'Not signed in'}
+                  </div>
+                </div>
+                {currentUser ? (
+                  <button
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      signOutUser();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-neutral-200 dark:border-neutral-800 rounded-md text-neutral-700 dark:text-neutral-300 min-h-[38px]"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setAuthModalTab('login');
+                      setAuthModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded-md font-medium min-h-[38px]"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Sign In</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

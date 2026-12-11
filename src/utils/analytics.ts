@@ -1,9 +1,6 @@
-import { DailyFocusRecord, FocusSession, SubjectFocusStat, Task } from '../types';
+import { DailyFocusRecord, FocusSession, RecurrenceType, SubjectFocusStat, Task } from '../types';
 import { getSubjectColor } from './storage';
 
-/**
- * Format date as YYYY-MM-DD
- */
 export function formatDateKey(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -11,9 +8,6 @@ export function formatDateKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-/**
- * Format minutes into readable "1h 45m" or "45m"
- */
 export function formatMinutesReadable(minutes: number): string {
   if (minutes <= 0) return '0m';
   const hrs = Math.floor(minutes / 60);
@@ -23,26 +17,21 @@ export function formatMinutesReadable(minutes: number): string {
   return `${mins}m`;
 }
 
-/**
- * Filter sessions that were completed focus sessions (excluding incomplete and breaks)
- */
 export function getCompletedFocusSessions(sessions: FocusSession[]): FocusSession[] {
   return sessions.filter((s) => s.completed && s.mode === 'focus');
 }
 
-/**
- * Calculate total focus minutes for today
- */
 export function getTodayFocusMinutes(sessions: FocusSession[]): number {
   const todayKey = formatDateKey(new Date());
+  return getFocusMinutesForDate(sessions, todayKey);
+}
+
+export function getFocusMinutesForDate(sessions: FocusSession[], dateKey: string): number {
   return getCompletedFocusSessions(sessions)
-    .filter((s) => formatDateKey(new Date(s.startTime)) === todayKey)
+    .filter((s) => formatDateKey(new Date(s.startTime)) === dateKey)
     .reduce((acc, curr) => acc + curr.durationMinutes, 0);
 }
 
-/**
- * Count completed focus sessions today
- */
 export function getTodayCompletedSessionCount(sessions: FocusSession[]): number {
   const todayKey = formatDateKey(new Date());
   return getCompletedFocusSessions(sessions).filter(
@@ -50,16 +39,15 @@ export function getTodayCompletedSessionCount(sessions: FocusSession[]): number 
   ).length;
 }
 
-/**
- * Calculate consecutive active study days streak
- */
-export function calculateStudyStreak(sessions: FocusSession[]): { currentStreak: number; longestStreak: number } {
+export function calculateStudyStreak(sessions: FocusSession[]): {
+  currentStreak: number;
+  longestStreak: number;
+} {
   const focusSessions = getCompletedFocusSessions(sessions);
   if (focusSessions.length === 0) {
     return { currentStreak: 0, longestStreak: 0 };
   }
 
-  // Set of dates with at least one completed focus session
   const activeDates = new Set<string>();
   focusSessions.forEach((s) => {
     activeDates.add(formatDateKey(new Date(s.startTime)));
@@ -70,7 +58,6 @@ export function calculateStudyStreak(sessions: FocusSession[]): { currentStreak:
     return { currentStreak: 0, longestStreak: 0 };
   }
 
-  // Calculate longest streak across all history
   let longestStreak = 0;
   let tempStreak = 0;
   let prevDate: Date | null = null;
@@ -81,19 +68,12 @@ export function calculateStudyStreak(sessions: FocusSession[]): { currentStreak:
       tempStreak = 1;
     } else {
       const diffDays = Math.round((curDate.getTime() - prevDate.getTime()) / (1000 * 60 * 60 * 24));
-      if (diffDays === 1) {
-        tempStreak += 1;
-      } else {
-        tempStreak = 1;
-      }
+      tempStreak = diffDays === 1 ? tempStreak + 1 : 1;
     }
-    if (tempStreak > longestStreak) {
-      longestStreak = tempStreak;
-    }
+    if (tempStreak > longestStreak) longestStreak = tempStreak;
     prevDate = curDate;
   }
 
-  // Calculate current streak (must include today or yesterday)
   const today = new Date();
   const todayKey = formatDateKey(today);
   const yesterday = new Date(today);
@@ -113,9 +93,6 @@ export function calculateStudyStreak(sessions: FocusSession[]): { currentStreak:
   return { currentStreak, longestStreak: Math.max(longestStreak, currentStreak) };
 }
 
-/**
- * Generate weekly focus time chart records for the last 7 days
- */
 export function getLast7DaysFocusRecords(
   sessions: FocusSession[],
   dailyGoalMinutes: number
@@ -130,9 +107,14 @@ export function getLast7DaysFocusRecords(
     const dateKey = formatDateKey(d);
     const dayLabel = i === 0 ? 'Today' : dayNames[d.getDay()];
 
-    const daySessions = focusSessions.filter((s) => formatDateKey(new Date(s.startTime)) === dateKey);
+    const daySessions = focusSessions.filter(
+      (s) => formatDateKey(new Date(s.startTime)) === dateKey
+    );
     const minutes = daySessions.reduce((acc, curr) => acc + curr.durationMinutes, 0);
-    const distractionsCount = daySessions.reduce((acc, curr) => acc + (curr.distractions?.length || 0), 0);
+    const distractionsCount = daySessions.reduce(
+      (acc, curr) => acc + (curr.distractions?.length || 0),
+      0
+    );
 
     records.push({
       date: dateKey,
@@ -147,9 +129,41 @@ export function getLast7DaysFocusRecords(
   return records;
 }
 
-/**
- * Generate 14-day study activity trend
- */
+export function getLast30DaysFocusRecords(
+  sessions: FocusSession[],
+  dailyGoalMinutes: number
+): DailyFocusRecord[] {
+  const records: DailyFocusRecord[] = [];
+  const focusSessions = getCompletedFocusSessions(sessions);
+
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const dateKey = formatDateKey(d);
+    const dayLabel = `${d.getMonth() + 1}/${d.getDate()}`;
+
+    const daySessions = focusSessions.filter(
+      (s) => formatDateKey(new Date(s.startTime)) === dateKey
+    );
+    const minutes = daySessions.reduce((acc, curr) => acc + curr.durationMinutes, 0);
+    const distractionsCount = daySessions.reduce(
+      (acc, curr) => acc + (curr.distractions?.length || 0),
+      0
+    );
+
+    records.push({
+      date: dateKey,
+      dayLabel,
+      minutes,
+      sessionsCount: daySessions.length,
+      distractionsCount,
+      goalMet: minutes >= dailyGoalMinutes,
+    });
+  }
+
+  return records;
+}
+
 export function getLast14DaysActivityTrend(sessions: FocusSession[]) {
   const result = [];
   const focusSessions = getCompletedFocusSessions(sessions);
@@ -158,9 +172,14 @@ export function getLast14DaysActivityTrend(sessions: FocusSession[]) {
     const d = new Date();
     d.setDate(d.getDate() - i);
     const dateKey = formatDateKey(d);
-    const daySessions = focusSessions.filter((s) => formatDateKey(new Date(s.startTime)) === dateKey);
+    const daySessions = focusSessions.filter(
+      (s) => formatDateKey(new Date(s.startTime)) === dateKey
+    );
     const minutes = daySessions.reduce((acc, curr) => acc + curr.durationMinutes, 0);
-    const distractions = daySessions.reduce((acc, curr) => acc + (curr.distractions?.length || 0), 0);
+    const distractions = daySessions.reduce(
+      (acc, curr) => acc + (curr.distractions?.length || 0),
+      0
+    );
 
     result.push({
       date: `${d.getMonth() + 1}/${d.getDate()}`,
@@ -174,9 +193,6 @@ export function getLast14DaysActivityTrend(sessions: FocusSession[]) {
   return result;
 }
 
-/**
- * Calculate subject-wise study distribution
- */
 export function getSubjectDistribution(sessions: FocusSession[]): SubjectFocusStat[] {
   const focusSessions = getCompletedFocusSessions(sessions);
   if (focusSessions.length === 0) return [];
@@ -207,23 +223,21 @@ export function getSubjectDistribution(sessions: FocusSession[]): SubjectFocusSt
   return stats.sort((a, b) => b.minutes - a.minutes);
 }
 
-/**
- * Compute key aggregate analytics metrics
- */
 export function computeAnalyticsMetrics(sessions: FocusSession[], dailyGoalMinutes: number) {
   const focusSessions = getCompletedFocusSessions(sessions);
   const totalSessions = focusSessions.length;
   const totalMinutes = focusSessions.reduce((acc, curr) => acc + curr.durationMinutes, 0);
-  const totalDistractions = focusSessions.reduce((acc, curr) => acc + (curr.distractions?.length || 0), 0);
+  const totalDistractions = focusSessions.reduce(
+    (acc, curr) => acc + (curr.distractions?.length || 0),
+    0
+  );
 
   const avgSessionDuration = totalSessions > 0 ? Math.round(totalMinutes / totalSessions) : 0;
   const avgDistractionsPerSession =
     totalSessions > 0 ? Number((totalDistractions / totalSessions).toFixed(1)) : 0;
 
-  // Streak
   const { currentStreak, longestStreak } = calculateStudyStreak(sessions);
 
-  // Goal completion rate over past 30 days
   let goalDaysMet = 0;
   let activeOrPastDays = 0;
   for (let i = 0; i < 30; i++) {
@@ -236,27 +250,24 @@ export function computeAnalyticsMetrics(sessions: FocusSession[], dailyGoalMinut
 
     if (dayMinutes > 0) {
       activeOrPastDays++;
-      if (dayMinutes >= dailyGoalMinutes) {
-        goalDaysMet++;
-      }
+      if (dayMinutes >= dailyGoalMinutes) goalDaysMet++;
     }
   }
 
-  const goalCompletionRate = activeOrPastDays > 0 ? Math.round((goalDaysMet / activeOrPastDays) * 100) : 0;
+  const goalCompletionRate =
+    activeOrPastDays > 0 ? Math.round((goalDaysMet / activeOrPastDays) * 100) : 0;
 
-  // Week-over-week comparison (this 7 days vs previous 7 days)
+  const now = new Date();
   let thisWeekMinutes = 0;
   let lastWeekMinutes = 0;
-  const now = new Date();
+  let thisMonthMinutes = 0;
 
   focusSessions.forEach((s) => {
     const sessionDate = new Date(s.startTime);
     const diffDays = (now.getTime() - sessionDate.getTime()) / (1000 * 60 * 60 * 24);
-    if (diffDays >= 0 && diffDays < 7) {
-      thisWeekMinutes += s.durationMinutes;
-    } else if (diffDays >= 7 && diffDays < 14) {
-      lastWeekMinutes += s.durationMinutes;
-    }
+    if (diffDays >= 0 && diffDays < 7) thisWeekMinutes += s.durationMinutes;
+    else if (diffDays >= 7 && diffDays < 14) lastWeekMinutes += s.durationMinutes;
+    if (diffDays >= 0 && diffDays < 30) thisMonthMinutes += s.durationMinutes;
   });
 
   let weekChangePercent: number | null = null;
@@ -275,13 +286,88 @@ export function computeAnalyticsMetrics(sessions: FocusSession[], dailyGoalMinut
     goalCompletionRate,
     thisWeekMinutes,
     lastWeekMinutes,
+    thisMonthMinutes,
     weekChangePercent,
   };
 }
 
-/**
- * Generate genuine motivational insights derived strictly from user's data
- */
+export function getWeeklyReviewStats(
+  sessions: FocusSession[],
+  tasks: Task[],
+  weeklyGoalMinutes: number
+) {
+  const focusSessions = getCompletedFocusSessions(sessions);
+  const now = new Date();
+
+  // Start of current calendar week (Monday)
+  const dayOfWeek = now.getDay(); // 0 = Sun, 1 = Mon...
+  const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  const weekStart = new Date(now);
+  weekStart.setDate(now.getDate() - diffToMonday);
+  weekStart.setHours(0, 0, 0, 0);
+
+  const prevWeekStart = new Date(weekStart);
+  prevWeekStart.setDate(weekStart.getDate() - 7);
+
+  const dayBreakdown: { date: string; dayName: string; minutes: number; sessionsCount: number }[] = [];
+  const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  let totalWeekMinutes = 0;
+  let totalWeekSessions = 0;
+
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(weekStart);
+    d.setDate(weekStart.getDate() + i);
+    const key = formatDateKey(d);
+
+    const daySessions = focusSessions.filter((s) => formatDateKey(new Date(s.startTime)) === key);
+    const minutes = daySessions.reduce((sum, s) => sum + s.durationMinutes, 0);
+    totalWeekMinutes += minutes;
+    totalWeekSessions += daySessions.length;
+
+    dayBreakdown.push({
+      date: key,
+      dayName: dayLabels[i],
+      minutes,
+      sessionsCount: daySessions.length,
+    });
+  }
+
+  const prevWeekMinutes = focusSessions
+    .filter((s) => {
+      const t = new Date(s.startTime).getTime();
+      return t >= prevWeekStart.getTime() && t < weekStart.getTime();
+    })
+    .reduce((sum, s) => sum + s.durationMinutes, 0);
+
+  const tasksCompletedThisWeek = tasks.filter((t) => {
+    if (!t.completed || !t.completedAt) return false;
+    return new Date(t.completedAt).getTime() >= weekStart.getTime();
+  }).length;
+
+  const mostProductiveDay = dayBreakdown.reduce(
+    (best, cur) => (cur.minutes > best.minutes ? cur : best),
+    dayBreakdown[0]
+  );
+
+  const daysElapsed = diffToMonday + 1;
+  const avgDailyMinutes = Math.round(totalWeekMinutes / daysElapsed);
+  const weeklyGoalProgress =
+    weeklyGoalMinutes > 0 ? Math.min(100, Math.round((totalWeekMinutes / weeklyGoalMinutes) * 100)) : 0;
+
+  return {
+    weekStartKey: formatDateKey(weekStart),
+    totalWeekMinutes,
+    prevWeekMinutes,
+    totalWeekSessions,
+    tasksCompletedThisWeek,
+    mostProductiveDay: mostProductiveDay.minutes > 0 ? mostProductiveDay : null,
+    avgDailyMinutes,
+    weeklyGoalProgress,
+    dayBreakdown,
+  };
+}
+
 export function generateRealInsights(
   sessions: FocusSession[],
   tasks: Task[],
@@ -291,48 +377,72 @@ export function generateRealInsights(
   const insights: string[] = [];
 
   const todayKey = formatDateKey(new Date());
-  const todaySessions = focusSessions.filter((s) => formatDateKey(new Date(s.startTime)) === todayKey);
+  const todaySessions = focusSessions.filter(
+    (s) => formatDateKey(new Date(s.startTime)) === todayKey
+  );
   const todayMinutes = todaySessions.reduce((acc, curr) => acc + curr.durationMinutes, 0);
-  const todayDistractions = todaySessions.reduce((acc, curr) => acc + (curr.distractions?.length || 0), 0);
+  const todayDistractions = todaySessions.reduce(
+    (acc, curr) => acc + (curr.distractions?.length || 0),
+    0
+  );
 
   const { currentStreak } = calculateStudyStreak(sessions);
 
-  // 1. Streak insight
   if (currentStreak >= 3) {
-    insights.push(`🔥 Incredible momentum! You're on a ${currentStreak}-day focused study streak.`);
+    insights.push(`${currentStreak}-day study streak active. Maintain consistency today.`);
   } else if (currentStreak > 0) {
-    insights.push(`✨ You have an active ${currentStreak}-day streak. Keep it going today!`);
+    insights.push(`Active ${currentStreak}-day streak. Complete one session today to extend it.`);
   } else {
-    insights.push(`🌱 Start a focus session today to kick off a new study streak.`);
+    insights.push('Complete a focus session today to begin a new study streak.');
   }
 
-  // 2. Daily Goal insight
   if (todayMinutes >= dailyGoalMinutes) {
-    insights.push(`🎯 Daily target reached! You've logged ${todayMinutes}m of focused study today.`);
+    insights.push(`Daily target met: ${formatMinutesReadable(todayMinutes)} focused today.`);
   } else if (todayMinutes > 0) {
     const remaining = dailyGoalMinutes - todayMinutes;
-    insights.push(`⚡ ${remaining}m left to crush your daily target of ${dailyGoalMinutes}m.`);
+    insights.push(`${formatMinutesReadable(remaining)} remaining to reach today's target.`);
   }
 
-  // 3. Distraction quality insight
   if (todaySessions.length >= 2 && todayDistractions === 0) {
-    insights.push(`🛡️ Deep flow state unlocked! Zero distractions logged across today's sessions.`);
+    insights.push('Zero distractions logged across today’s sessions.');
   } else if (todayDistractions > 0 && todaySessions.length > 0) {
-    insights.push(`💡 ${todayDistractions} distraction${todayDistractions > 1 ? 's' : ''} noted today. Reviewing them builds self-awareness.`);
+    insights.push(
+      `${todayDistractions} distraction${todayDistractions > 1 ? 's' : ''} logged today.`
+    );
   }
 
-  // 4. Subject focus insight
   const subjects = getSubjectDistribution(sessions);
   if (subjects.length > 0) {
     const topSubject = subjects[0];
-    insights.push(`📚 ${topSubject.subject} is your top priority subject with ${formatMinutesReadable(topSubject.minutes)} logged.`);
+    insights.push(
+      `Primary focus area: ${topSubject.subject} (${formatMinutesReadable(topSubject.minutes)}).`
+    );
   }
 
-  // 5. Tasks insight
   const pendingHigh = tasks.filter((t) => !t.completed && t.priority === 'high');
   if (pendingHigh.length > 0) {
-    insights.push(`📌 You have ${pendingHigh.length} high-priority task${pendingHigh.length > 1 ? 's' : ''} awaiting focused time.`);
+    insights.push(
+      `${pendingHigh.length} high-priority task${pendingHigh.length > 1 ? 's' : ''} pending.`
+    );
   }
 
   return insights.slice(0, 3);
+}
+
+export function getNextRecurringDate(
+  currentDateStr: string | undefined,
+  recurrence: RecurrenceType | undefined
+): string | undefined {
+  if (!recurrence || recurrence === 'none') return undefined;
+  const base = currentDateStr ? new Date(currentDateStr + 'T12:00:00') : new Date();
+  if (recurrence === 'daily') {
+    base.setDate(base.getDate() + 1);
+  } else if (recurrence === 'weekdays') {
+    const day = base.getDay();
+    const add = day === 5 ? 3 : day === 6 ? 2 : 1;
+    base.setDate(base.getDate() + add);
+  } else if (recurrence === 'weekly') {
+    base.setDate(base.getDate() + 7);
+  }
+  return formatDateKey(base);
 }

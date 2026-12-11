@@ -1,10 +1,11 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-// Initialize the Firebase App
-const app = initializeApp(firebaseConfig);
+// Initialize the Firebase App singleton
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 // CRITICAL: Initialize Firestore using the configured database ID
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -12,6 +13,10 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 // Initialize Firebase Authentication
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Initialize Firebase Cloud Storage
+export const storage = getStorage(app);
 
 // Error handling types and helper as specified in firebase-integration skill
 export enum OperationType {
@@ -73,7 +78,6 @@ export async function validateFirestoreConnection(): Promise<boolean> {
       console.warn('Firestore offline connection check: offline or awaiting network.');
       return false;
     }
-    // Any other response (like permission denied for test doc) confirms backend is connected
     return true;
   }
 }

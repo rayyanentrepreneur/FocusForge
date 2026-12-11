@@ -1,12 +1,12 @@
 {
-  "name": "FocusForge — Student Focus & Study Tracker",
+  "name": "FocusForge — Focus & Study Management",
   "short_name": "FocusForge",
-  "start_url": "https://focusforge.xyz/",
-  "scope": "https://focusforge.xyz/",
+  "start_url": "https://focusforge0.xyz/",
+  "scope": "https://focusforge0.xyz/",
   "display": "standalone",
-  "background_color": "#090D16",
-  "theme_color": "#8b5cf6",
-  "description": "Student focus tracker to plan tasks, run distraction-free study sessions, track focus stamina, and sync seamlessly across devices.",
+  "background_color": "#ffffff",
+  "theme_color": "#0a0a0a",
+  "description": "Minimal productivity workspace to plan study schedules, run distraction-free Pomodoro sessions, and review real focus progress.",
   "icons": [
     {
       "src": "/favicon.svg",

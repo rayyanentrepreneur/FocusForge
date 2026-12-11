@@ -1,5 +1,3 @@
-// Browser desktop notification helper
-
 export async function requestNotificationPermission(): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return false;
@@ -27,7 +25,7 @@ export function sendBrowserNotification(title: string, body: string) {
     try {
       new Notification(title, {
         body,
-        icon: '/favicon.ico',
+        icon: '/favicon.svg',
       });
     } catch {
       // Ignore if blocked in iframe

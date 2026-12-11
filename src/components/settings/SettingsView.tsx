@@ -1,39 +1,28 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   AlertCircle,
-  Bell,
-  CheckCircle2,
+  Check,
+  Copy,
   Download,
-  Flame,
-  HelpCircle,
-  Moon,
+  LogOut,
   RefreshCw,
-  RotateCcw,
-  Sun,
   Trash2,
   Upload,
-  User,
-  Volume2,
-  Zap,
-  Keyboard,
-  Cloud,
-  Database,
-  LogIn,
-  LogOut,
-  Globe,
-  Copy,
-  Check,
-  ExternalLink,
+  User as UserIcon,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useToast } from '../../context/ToastContext';
 import { playCompletionChime } from '../../utils/sound';
-import { hasNotificationPermission, requestNotificationPermission } from '../../utils/notifications';
+import { requestNotificationPermission } from '../../utils/notifications';
+import { validateAvatarFile } from '../../services/storageService';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 
 export const SettingsView: React.FC = () => {
   const {
     settings,
     updateSettings,
     exportBackup,
+    exportCSV,
     importBackup,
     resetAllData,
     loadSampleData,
@@ -42,6 +31,10 @@ export const SettingsView: React.FC = () => {
     currentUser,
     signInWithGoogle,
     signOutUser,
+    resetPassword,
+    updateUserProfileInfo,
+    removeUserAvatar,
+    deleteUserAccount,
     setAuthModalOpen,
     setAuthModalTab,
     isOnline,
@@ -50,40 +43,179 @@ export const SettingsView: React.FC = () => {
     lastSyncedAt,
     syncNow,
   } = useApp();
+  const { showToast } = useToast();
 
-  const [studentName, setStudentName] = useState(settings.studentName || '');
+  const [studentName, setStudentName] = useState(
+    currentUser?.displayName || settings.studentName || ''
+  );
   const [dailyGoal, setDailyGoal] = useState(settings.dailyGoalMinutes || 120);
+  const [weeklyGoal, setWeeklyGoal] = useState(settings.weeklyGoalMinutes || 600);
   const [focusDuration, setFocusDuration] = useState(settings.focusDurationMinutes || 25);
   const [shortBreak, setShortBreak] = useState(settings.shortBreakMinutes || 5);
   const [longBreak, setLongBreak] = useState(settings.longBreakMinutes || 15);
+  const [longBreakInterval, setLongBreakInterval] = useState(settings.longBreakInterval || 4);
 
-  const [importStatus, setImportStatus] = useState<{ message: string; isError?: boolean } | null>(null);
+  const [avatarProgress, setAvatarProgress] = useState<number | null>(null);
+  const [profileStatus, setProfileStatus] = useState<{ message: string; isError?: boolean } | null>(
+    null
+  );
+  const [timingError, setTimingError] = useState<string>('');
+  const [statusMessage, setStatusMessage] = useState<{ message: string; isError?: boolean } | null>(
+    null
+  );
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
-  const [saveBanner, setSaveBanner] = useState(false);
+  const [isSampleConfirmOpen, setIsSampleConfirmOpen] = useState(false);
+  const [isDeleteAccountOpen, setIsDeleteAccountOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteRequiresReauth, setDeleteRequiresReauth] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
 
+  const backupInputRef = useRef<HTMLInputElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  // Sync local form state when Firestore hydrates settings / user profile asynchronously
+  useEffect(() => {
+    setStudentName(currentUser?.displayName || settings.studentName || '');
+  }, [currentUser?.displayName, settings.studentName]);
+
+  useEffect(() => {
+    setDailyGoal(settings.dailyGoalMinutes || 120);
+    setWeeklyGoal(settings.weeklyGoalMinutes || 600);
+    setFocusDuration(settings.focusDurationMinutes || 25);
+    setShortBreak(settings.shortBreakMinutes || 5);
+    setLongBreak(settings.longBreakMinutes || 15);
+    setLongBreakInterval(settings.longBreakInterval || 4);
+  }, [
+    settings.dailyGoalMinutes,
+    settings.weeklyGoalMinutes,
+    settings.focusDurationMinutes,
+    settings.shortBreakMinutes,
+    settings.longBreakMinutes,
+    settings.longBreakInterval,
+  ]);
+
+  // Escape handler for Delete Account modal
+  useEffect(() => {
+    if (!isDeleteAccountOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deletingAccount) {
+        e.preventDefault();
+        setIsDeleteAccountOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isDeleteAccountOpen, deletingAccount]);
+
   const handleCopyDomain = () => {
-    navigator.clipboard.writeText('https://focusforge.xyz');
+    navigator.clipboard.writeText('https://focusforge0.xyz');
     setCopiedDomain(true);
+    showToast({ title: 'URL copied to clipboard' });
     setTimeout(() => setCopiedDomain(false), 2000);
   };
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const handleSavePreferences = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettings({
-      studentName: studentName.trim() || 'Student',
-      dailyGoalMinutes: Number(dailyGoal) || 120,
-      focusDurationMinutes: Number(focusDuration) || 25,
-      shortBreakMinutes: Number(shortBreak) || 5,
-      longBreakMinutes: Number(longBreak) || 15,
-    });
-    setSaveBanner(true);
-    setTimeout(() => setSaveBanner(false), 3000);
+    setProfileStatus(null);
+    const clean = studentName.trim() || 'Student';
+    updateSettings({ studentName: clean });
+
+    if (currentUser) {
+      const res = await updateUserProfileInfo(clean);
+      if (res.success) {
+        setProfileStatus({ message: 'Profile updated.' });
+        showToast({ title: 'Profile updated', variant: 'success' });
+      } else {
+        setProfileStatus({ message: res.error || 'Could not update profile.', isError: true });
+      }
+    } else {
+      setProfileStatus({ message: 'Display name saved locally.' });
+      showToast({ title: 'Display name saved locally', variant: 'success' });
+    }
   };
 
-  const handleExport = () => {
+  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
+    if (!file || !currentUser) return;
+
+    const validationError = validateAvatarFile(file);
+    if (validationError) {
+      setProfileStatus({ message: validationError, isError: true });
+      return;
+    }
+
+    setProfileStatus(null);
+    setAvatarProgress(0);
+    const res = await updateUserProfileInfo(studentName || currentUser.displayName || '', file, (pct) => {
+      setAvatarProgress(pct);
+    });
+    setAvatarProgress(null);
+
+    if (res.success) {
+      setProfileStatus({ message: 'Profile picture uploaded.' });
+      showToast({ title: 'Profile picture updated', variant: 'success' });
+    } else {
+      setProfileStatus({
+        message: res.error || 'Failed to upload profile image.',
+        isError: true,
+      });
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setProfileStatus(null);
+    const res = await removeUserAvatar();
+    if (res.success) {
+      setProfileStatus({ message: 'Profile picture removed.' });
+      showToast({ title: 'Profile picture removed' });
+    } else {
+      setProfileStatus({ message: res.error || 'Could not remove avatar.', isError: true });
+    }
+  };
+
+  const handleSaveTiming = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!Number.isFinite(dailyGoal) || dailyGoal < 15 || dailyGoal > 720) {
+      setTimingError('Daily focus goal must be between 15 and 720 minutes.');
+      return;
+    }
+    if (!Number.isFinite(weeklyGoal) || weeklyGoal < 30 || weeklyGoal > 5040) {
+      setTimingError('Weekly focus goal must be between 30 and 5040 minutes.');
+      return;
+    }
+    if (!Number.isFinite(focusDuration) || focusDuration < 1 || focusDuration > 180) {
+      setTimingError('Focus duration must be between 1 and 180 minutes.');
+      return;
+    }
+    if (!Number.isFinite(shortBreak) || shortBreak < 1 || shortBreak > 60) {
+      setTimingError('Short break must be between 1 and 60 minutes.');
+      return;
+    }
+    if (!Number.isFinite(longBreak) || longBreak < 1 || longBreak > 90) {
+      setTimingError('Long break must be between 1 and 90 minutes.');
+      return;
+    }
+    if (!Number.isFinite(longBreakInterval) || longBreakInterval < 1 || longBreakInterval > 12) {
+      setTimingError('Sessions before long break must be between 1 and 12.');
+      return;
+    }
+
+    setTimingError('');
+    updateSettings({
+      dailyGoalMinutes: Math.round(dailyGoal),
+      weeklyGoalMinutes: Math.round(weeklyGoal),
+      focusDurationMinutes: Math.round(focusDuration),
+      shortBreakMinutes: Math.round(shortBreak),
+      longBreakMinutes: Math.round(longBreak),
+      longBreakInterval: Math.round(longBreakInterval),
+    });
+    showToast({ title: 'Timer & goal settings saved', variant: 'success' });
+  };
+
+  const handleExportJSON = () => {
     const jsonStr = exportBackup();
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -92,24 +224,38 @@ export const SettingsView: React.FC = () => {
     a.download = `focusforge-backup-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    showToast({ title: 'JSON backup exported', variant: 'success' });
+  };
+
+  const handleExportCSV = () => {
+    const csvStr = exportCSV();
+    const blob = new Blob([csvStr], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `focusforge-study-data-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast({ title: 'CSV study log exported', variant: 'success' });
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     const reader = new FileReader();
     reader.onload = (event) => {
       const content = event.target?.result as string;
       const res = importBackup(content);
       if (res.success) {
-        setImportStatus({ message: 'Backup successfully restored!' });
+        setStatusMessage({ message: 'Backup restored successfully.' });
+        showToast({ title: 'Backup restored', variant: 'success' });
       } else {
-        setImportStatus({ message: res.error || 'Failed to import backup.', isError: true });
+        setStatusMessage({ message: res.error || 'Failed to import backup.', isError: true });
+        showToast({ title: 'Backup import failed', description: res.error, variant: 'error' });
       }
     };
     reader.readAsText(file);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (backupInputRef.current) backupInputRef.current.value = '';
   };
 
   const handleToggleNotifications = async () => {
@@ -117,540 +263,654 @@ export const SettingsView: React.FC = () => {
       const granted = await requestNotificationPermission();
       updateSettings({ notificationsEnabled: granted });
       if (!granted) {
-        alert('Browser notifications were not allowed. Please grant permission in your browser address bar.');
+        setStatusMessage({
+          message: 'Browser notifications were denied. Allow notifications in browser site settings.',
+          isError: true,
+        });
+      } else {
+        showToast({ title: 'Browser notifications enabled', variant: 'success' });
       }
     } else {
       updateSettings({ notificationsEnabled: false });
+      showToast({ title: 'Browser notifications muted' });
+    }
+  };
+
+  const handleSendPasswordReset = async () => {
+    if (!currentUser?.email) return;
+    const res = await resetPassword(currentUser.email);
+    if (res.success) {
+      setStatusMessage({ message: `Password reset email sent to ${currentUser.email}.` });
+      showToast({ title: 'Password reset email sent', variant: 'success' });
+    } else {
+      setStatusMessage({ message: res.error || 'Failed to send reset email.', isError: true });
+    }
+  };
+
+  const handleDeleteAccountConfirm = async () => {
+    setDeleteError('');
+    setDeletingAccount(true);
+    const res = await deleteUserAccount(deletePassword || undefined);
+    setDeletingAccount(false);
+
+    if (res.success) {
+      setIsDeleteAccountOpen(false);
+      setDeletePassword('');
+      setDeleteRequiresReauth(false);
+      showToast({ title: 'Account permanently deleted' });
+    } else {
+      if (res.requiresReauth) setDeleteRequiresReauth(true);
+      setDeleteError(res.error || 'Could not delete account.');
     }
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-          Settings & Preferences
+    <div className="p-4 sm:p-8 lg:p-10 max-w-4xl mx-auto space-y-8">
+      <div className="pb-6 border-b border-neutral-200 dark:border-neutral-800">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-neutral-950 dark:text-white">
+          Settings
         </h1>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Customize study durations, targets, sounds, backup archives, and application data.
+        <p className="text-xs sm:text-sm text-neutral-500 mt-1">
+          Manage profile, account synchronization, Pomodoro rules, exports, and preferences.
         </p>
       </div>
 
-      {saveBanner && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-400 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>Preferences updated successfully!</span>
+      {statusMessage && (
+        <div className="p-3.5 rounded-md border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-xs flex items-center justify-between">
+          <span>{statusMessage.message}</span>
+          <button onClick={() => setStatusMessage(null)} className="text-neutral-500 hover:text-neutral-900 dark:hover:text-white">
+            Dismiss
+          </button>
         </div>
       )}
 
-      {/* Main Settings Form */}
-      <form onSubmit={handleSavePreferences} className="space-y-6">
-        {/* Profile & Student Name */}
-        <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-4">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <User className="w-4 h-4 text-purple-500" />
-            <span>Student Profile</span>
-          </h2>
+      {/* Profile & Avatar */}
+      <section className="p-6 border border-neutral-200 dark:border-neutral-800 rounded-lg bg-white dark:bg-[#111111] space-y-5">
+        <h2 className="text-sm font-semibold text-neutral-950 dark:text-white">Profile</h2>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Your Name (for personalized dashboard greetings)
+        <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+          <div className="w-16 h-16 rounded-full border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-neutral-900 overflow-hidden flex items-center justify-center shrink-0">
+            {currentUser?.photoURL ? (
+              <img
+                src={currentUser.photoURL}
+                alt={currentUser.displayName || 'Profile avatar'}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <UserIcon className="w-6 h-6 text-neutral-400" />
+            )}
+          </div>
+
+          <div className="space-y-2 flex-1">
+            {currentUser ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="file"
+                  ref={avatarInputRef}
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={handleAvatarSelected}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={avatarProgress !== null}
+                  className="px-3 py-1.5 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-50 dark:hover:bg-neutral-900 disabled:opacity-50"
+                >
+                  {avatarProgress !== null ? `Uploading ${avatarProgress}%` : 'Upload Photo'}
+                </button>
+                {currentUser.photoURL && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveAvatar}
+                    className="px-3 py-1.5 text-xs text-neutral-500 hover:text-neutral-950 dark:hover:text-white"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-neutral-500">
+                Sign in to upload a profile photo to Cloud Storage.
+              </p>
+            )}
+            <p className="text-[11px] text-neutral-500">
+              Accepted formats: JPG, PNG, WebP, GIF up to 5 MB.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveProfile} className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+          <div className="flex-1 max-w-sm">
+            <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              Display Name
             </label>
             <input
               type="text"
               value={studentName}
               onChange={(e) => setStudentName(e.target.value)}
-              placeholder="e.g. Alex"
-              className="w-full max-w-sm px-3.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white focus:outline-hidden focus:border-purple-500"
+              placeholder="Your name"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md"
+            />
+          </div>
+          <button
+            type="submit"
+            className="px-4 py-2 text-xs font-semibold bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded-md min-h-[38px]"
+          >
+            Save Profile
+          </button>
+        </form>
+
+        {profileStatus && (
+          <p className="text-xs text-neutral-700 dark:text-neutral-300">{profileStatus.message}</p>
+        )}
+      </section>
+
+      {/* Account & Cloud Sync */}
+      <section className="p-6 border border-neutral-200 dark:border-neutral-800 rounded-lg bg-white dark:bg-[#111111] space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="text-sm font-semibold text-neutral-950 dark:text-white">
+            Account &amp; Cloud Sync
+          </h2>
+          <span className="text-xs font-mono text-neutral-500">
+            {isOnline ? 'Online' : 'Offline'}
+          </span>
+        </div>
+
+        <div className="p-4 rounded-md bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-neutral-950 dark:text-white">
+              {currentUser
+                ? currentUser.email || currentUser.displayName || 'Authenticated Account'
+                : 'Local Storage Mode'}
+            </div>
+            <div className="text-xs text-neutral-500">
+              {currentUser
+                ? `${
+                    pendingSyncCount === 0
+                      ? 'All changes synced.'
+                      : `${pendingSyncCount} action(s) queued.`
+                  } Last sync: ${
+                    lastSyncedAt
+                      ? lastSyncedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                      : 'Pending'
+                  }`
+                : 'Data is saved only on this browser until you sign in.'}
+            </div>
+          </div>
+
+          {currentUser ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={syncNow}
+                disabled={!isOnline || syncStatus === 'syncing'}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded-md disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                <span>{syncStatus === 'syncing' ? 'Syncing...' : 'Sync Now'}</span>
+              </button>
+              {currentUser.email && (
+                <button
+                  type="button"
+                  onClick={handleSendPasswordReset}
+                  className="px-3 py-1.5 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                >
+                  Reset Password
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={signOutUser}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthModalTab('login');
+                  setAuthModalOpen(true);
+                }}
+                className="px-3.5 py-2 text-xs font-semibold bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded-md"
+              >
+                Sign In / Sign Up
+              </button>
+              <button
+                type="button"
+                onClick={() => signInWithGoogle()}
+                className="px-3.5 py-2 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md"
+              >
+                Google
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Timer & Study Goals */}
+      <form
+        onSubmit={handleSaveTiming}
+        className="p-6 border border-neutral-200 dark:border-neutral-800 rounded-lg bg-white dark:bg-[#111111] space-y-5"
+      >
+        <h2 className="text-sm font-semibold text-neutral-950 dark:text-white">
+          Goals &amp; Pomodoro Configuration
+        </h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              Daily Focus Goal (min)
+            </label>
+            <input
+              type="number"
+              min={15}
+              max={720}
+              step={15}
+              value={dailyGoal}
+              onChange={(e) => setDailyGoal(Number(e.target.value))}
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              Weekly Focus Goal (min)
+            </label>
+            <input
+              type="number"
+              min={30}
+              max={5040}
+              step={30}
+              value={weeklyGoal}
+              onChange={(e) => setWeeklyGoal(Number(e.target.value))}
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              Focus Duration (min)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={180}
+              value={focusDuration}
+              onChange={(e) => setFocusDuration(Number(e.target.value))}
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              Short Break (min)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={60}
+              value={shortBreak}
+              onChange={(e) => setShortBreak(Number(e.target.value))}
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              Long Break (min)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={90}
+              value={longBreak}
+              onChange={(e) => setLongBreak(Number(e.target.value))}
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              Sessions Before Long Break
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={12}
+              value={longBreakInterval}
+              onChange={(e) => setLongBreakInterval(Number(e.target.value))}
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md"
             />
           </div>
         </div>
 
-        {/* Firebase Cloud Sync & Authentication */}
-        <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-4">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Cloud className="w-4 h-4 text-purple-500" />
-              <span>Local-First Cloud Synchronization</span>
-            </h2>
-            <div className="flex items-center gap-2">
-              <div
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
-                  isOnline
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'
-                    : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60'
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    isOnline ? 'bg-emerald-500' : 'bg-amber-500'
-                  }`}
-                />
-                <span>{isOnline ? 'Online · Connected' : 'Offline Mode'}</span>
-              </div>
-            </div>
-          </div>
+        <div className="flex flex-wrap gap-6 pt-2 text-xs">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.autoStartBreak}
+              onChange={(e) => updateSettings({ autoStartBreak: e.target.checked })}
+              className="accent-neutral-950 dark:accent-white"
+            />
+            <span>Auto-start breaks after focus completes</span>
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.autoStartFocus}
+              onChange={(e) => updateSettings({ autoStartFocus: e.target.checked })}
+              className="accent-neutral-950 dark:accent-white"
+            />
+            <span>Auto-start next focus session after break</span>
+          </label>
+        </div>
 
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Powered by Google Cloud project <code className="text-purple-600 dark:text-purple-400 font-mono">gen-lang-client-0130345776</code> in region <code className="text-purple-600 dark:text-purple-400 font-mono">asia-south1</code>. Changes are applied locally with zero delay, queued during offline periods, and automatically synchronized to Firestore upon reconnection.
+        {timingError && (
+          <p className="text-xs text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 px-3 py-2 rounded-md">
+            {timingError}
           </p>
+        )}
 
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <span className="text-xs font-bold text-slate-900 dark:text-white block">
-                {currentUser ? (
-                  <span className="flex items-center gap-1.5">
-                    <span>Active Account:</span>
-                    <span className="text-purple-600 dark:text-purple-400 font-mono">
-                      {currentUser.email || currentUser.displayName || 'Student'}
-                    </span>
-                  </span>
-                ) : (
-                  'Local Storage Mode'
-                )}
-              </span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
-                {currentUser
-                  ? `Sync Engine: ${
-                      pendingSyncCount === 0
-                        ? 'All changes fully synchronized to Firestore.'
-                        : `${pendingSyncCount} action(s) currently queued locally.`
-                    } Last synced: ${
-                      lastSyncedAt
-                        ? lastSyncedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                        : 'Pending'
-                    }`
-                  : 'Currently storing study data in this browser. Sign up or log in with Email/Password to synchronize your progress across mobile, laptop, and desktop.'}
-              </span>
-            </div>
-
-            {currentUser ? (
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await syncNow();
-                  }}
-                  disabled={!isOnline || syncStatus === 'syncing'}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-500 disabled:opacity-50 rounded-lg shadow-xs transition-colors"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
-                  <span>{syncStatus === 'syncing' ? 'Syncing...' : 'Sync Now'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={signOutUser}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg transition-colors border border-slate-300 dark:border-slate-700"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 flex-wrap shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthModalTab('login');
-                    setAuthModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-500 rounded-lg shadow-sm transition-all hover:scale-[1.02] whitespace-nowrap"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>Sign In / Create Account</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={signInWithGoogle}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors border border-slate-200 dark:border-slate-700"
-                >
-                  <span>Google</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Official App Domain & Cross-Device Access */}
-        <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0 border border-purple-500/20">
-                <Globe className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Official App Domain
-                  </h2>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 font-semibold">
-                    Production
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Bookmark and access your study hub from any laptop, mobile browser, or campus computer.
-                </p>
-              </div>
-            </div>
-
-            {/* Quick URL actions */}
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <button
-                type="button"
-                onClick={handleCopyDomain}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors border border-slate-200 dark:border-slate-700 shadow-xs"
-              >
-                {copiedDomain ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-500" />
-                    <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                    <span>Copy URL</span>
-                  </>
-                )}
-              </button>
-
-              <a
-                href="https://focusforge.xyz"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-500 rounded-lg transition-colors shadow-xs"
-              >
-                <span>Visit</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 font-mono">
-              <span className="text-slate-400 dark:text-slate-500 text-[11px]">Primary Domain:</span>
-              <span className="text-purple-600 dark:text-purple-400 font-bold tracking-wide">
-                focusforge.xyz
-              </span>
-            </div>
-            <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
-              <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                HTTPS Enabled
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-purple-500" />
-                PWA Ready
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-                Firebase Auth Compatible
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Goals & Study Durations */}
-        <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-4">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Zap className="w-4 h-4 text-purple-500" />
-            <span>Study Goals & Timer Durations</span>
-          </h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Daily Goal */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Daily Study Goal (Minutes)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min="15"
-                  max="720"
-                  step="15"
-                  value={dailyGoal}
-                  onChange={(e) => setDailyGoal(Number(e.target.value))}
-                  className="w-full px-3.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white font-mono tabular-nums focus:outline-hidden focus:border-purple-500"
-                />
-                <span className="text-xs text-slate-400 font-mono shrink-0">
-                  ({Math.floor(dailyGoal / 60)}h {dailyGoal % 60}m)
-                </span>
-              </div>
-            </div>
-
-            {/* Focus Duration */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Focus Session Length (Minutes)
-              </label>
-              <input
-                type="number"
-                min="5"
-                max="120"
-                value={focusDuration}
-                onChange={(e) => setFocusDuration(Number(e.target.value))}
-                className="w-full px-3.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white font-mono tabular-nums focus:outline-hidden focus:border-purple-500"
-              />
-            </div>
-
-            {/* Short Break */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Short Break Length (Minutes)
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="30"
-                value={shortBreak}
-                onChange={(e) => setShortBreak(Number(e.target.value))}
-                className="w-full px-3.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white font-mono tabular-nums focus:outline-hidden focus:border-purple-500"
-              />
-            </div>
-
-            {/* Long Break */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Long Break Length (Minutes)
-              </label>
-              <input
-                type="number"
-                min="5"
-                max="60"
-                value={longBreak}
-                onChange={(e) => setLongBreak(Number(e.target.value))}
-                className="w-full px-3.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white font-mono tabular-nums focus:outline-hidden focus:border-purple-500"
-              />
-            </div>
-          </div>
-
-          <div className="pt-2 flex justify-end">
-            <button
-              type="submit"
-              className="px-5 py-2 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-500 rounded-lg shadow-sm shadow-purple-900/30 transition-all"
-            >
-              Save Timing Preferences
-            </button>
-          </div>
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            className="px-5 py-2 text-xs font-semibold bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded-md"
+          >
+            Save Timer Settings
+          </button>
         </div>
       </form>
 
-      {/* Interface & Notifications Section */}
-      <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-4">
-        <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-          Visual Theme & Audio Feedback
+      {/* Appearance, Sound & Notifications */}
+      <section className="p-6 border border-neutral-200 dark:border-neutral-800 rounded-lg bg-white dark:bg-[#111111] space-y-4">
+        <h2 className="text-sm font-semibold text-neutral-950 dark:text-white">
+          Interface &amp; Alerts
         </h2>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Theme Selector */}
-          <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800">
+        <div className="divide-y divide-neutral-100 dark:divide-neutral-800 text-xs">
+          <div className="py-3 flex items-center justify-between gap-4">
             <div>
-              <span className="text-xs font-bold text-slate-900 dark:text-white block">
-                Visual Theme
-              </span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                {settings.theme === 'dark' ? 'Dark Navy & Purple' : 'Crisp Clean Light'}
-              </span>
+              <div className="font-medium text-neutral-950 dark:text-white">Appearance</div>
+              <div className="text-neutral-500">Switch between light and dark monochrome themes.</div>
             </div>
-            <div className="flex items-center gap-1 p-1 bg-slate-200 dark:bg-slate-800 rounded-lg">
+            <div className="inline-flex p-1 bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-md">
               <button
+                type="button"
                 onClick={() => updateSettings({ theme: 'light' })}
-                className={`p-1.5 rounded-md ${settings.theme === 'light' ? 'bg-white text-amber-500 shadow-xs' : 'text-slate-400'}`}
-                title="Light mode"
+                className={`px-3 py-1 rounded ${
+                  settings.theme === 'light'
+                    ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
+                    : 'text-neutral-500'
+                }`}
               >
-                <Sun className="w-4 h-4" />
+                Light
               </button>
               <button
+                type="button"
                 onClick={() => updateSettings({ theme: 'dark' })}
-                className={`p-1.5 rounded-md ${settings.theme === 'dark' ? 'bg-slate-900 text-purple-400 shadow-xs' : 'text-slate-400'}`}
-                title="Dark mode"
+                className={`px-3 py-1 rounded ${
+                  settings.theme === 'dark'
+                    ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
+                    : 'text-neutral-500'
+                }`}
               >
-                <Moon className="w-4 h-4" />
+                Dark
               </button>
             </div>
           </div>
 
-          {/* Sound Synthesizer */}
-          <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800">
+          <div className="py-3 flex items-center justify-between gap-4">
             <div>
-              <span className="text-xs font-bold text-slate-900 dark:text-white block">
-                Sound Chimes
-              </span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                Play pleasant bell tones on completion
-              </span>
+              <div className="font-medium text-neutral-950 dark:text-white">Audio Chimes</div>
+              <div className="text-neutral-500">Play subtle synthesized tone on session transitions.</div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => playCompletionChime()}
-                className="px-2 py-1 text-[11px] text-purple-600 dark:text-purple-400 hover:bg-purple-100 dark:hover:bg-purple-950/40 rounded transition-colors"
+                className="underline text-neutral-600 dark:text-neutral-400"
               >
-                Test Sound
+                Test
               </button>
               <input
                 type="checkbox"
                 checked={settings.soundEnabled}
                 onChange={(e) => updateSettings({ soundEnabled: e.target.checked })}
-                className="w-4 h-4 accent-purple-600 rounded cursor-pointer"
+                className="w-4 h-4 accent-neutral-950 dark:accent-white"
               />
             </div>
           </div>
 
-          {/* Browser Desktop Notifications */}
-          <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 sm:col-span-2">
+          <div className="py-3 flex items-center justify-between gap-4">
             <div>
-              <span className="text-xs font-bold text-slate-900 dark:text-white block">
-                Desktop Notifications
-              </span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                Notify when a focus sprint or break countdown concludes.
-              </span>
+              <div className="font-medium text-neutral-950 dark:text-white">
+                Browser Notifications
+              </div>
+              <div className="text-neutral-500">Notify when a session or break concludes.</div>
             </div>
             <button
+              type="button"
               onClick={handleToggleNotifications}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-                settings.notificationsEnabled
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-              }`}
+              className="px-3 py-1.5 border border-neutral-200 dark:border-neutral-800 rounded-md font-medium"
             >
-              {settings.notificationsEnabled ? 'Enabled' : 'Enable Notifications'}
+              {settings.notificationsEnabled ? 'Enabled' : 'Enable'}
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Data Management, Backups & Demo Data */}
-      <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800/80 shadow-xs space-y-4">
-        <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-          Data Management & Backups
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Your tasks and session history are stored locally in your browser. Export backups to safeguard your progress or transfer between devices.
-        </p>
-
-        {importStatus && (
-          <div
-            className={`p-3 rounded-lg text-xs font-medium ${
-              importStatus.isError
-                ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 border border-rose-200 dark:border-rose-900'
-                : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 border border-emerald-200 dark:border-emerald-900'
-            }`}
-          >
-            {importStatus.message}
+      {/* Data Export, Import & Official Domain */}
+      <section className="p-6 border border-neutral-200 dark:border-neutral-800 rounded-lg bg-white dark:bg-[#111111] space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-neutral-950 dark:text-white">
+              Data Export &amp; Domain
+            </h2>
+            <p className="text-xs text-neutral-500 mt-0.5">
+              Official web address: <span className="font-mono">https://focusforge0.xyz</span>
+            </p>
           </div>
-        )}
-
-        <div className="flex flex-wrap gap-3">
-          {/* Export JSON */}
           <button
-            onClick={handleExport}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors border border-slate-200 dark:border-slate-700"
+            type="button"
+            onClick={handleCopyDomain}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border border-neutral-200 dark:border-neutral-800 rounded-md self-start"
+          >
+            {copiedDomain ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedDomain ? 'Copied URL' : 'Copy URL'}</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={handleExportJSON}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-50 dark:hover:bg-neutral-900"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export Backup (JSON)</span>
+            <span>Export JSON</span>
           </button>
 
-          {/* Import JSON */}
+          <button
+            type="button"
+            onClick={handleExportCSV}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-50 dark:hover:bg-neutral-900"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
+
           <input
             type="file"
-            ref={fileInputRef}
+            ref={backupInputRef}
             onChange={handleImportFile}
             accept=".json"
             className="hidden"
           />
           <button
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors border border-slate-200 dark:border-slate-700"
+            type="button"
+            onClick={() => backupInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-50 dark:hover:bg-neutral-900"
           >
             <Upload className="w-3.5 h-3.5" />
-            <span>Restore Backup</span>
+            <span>Import JSON</span>
           </button>
 
-          {/* Load Sample Demo Data */}
           <button
-            onClick={() => {
-              if (window.confirm('Load 7 days of realistic student demo data to preview charts & streak stats? This will add sample tasks and sessions.')) {
-                loadSampleData();
-                setImportStatus({ message: 'Sample student data loaded successfully!' });
-              }
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/40 rounded-lg transition-colors border border-purple-200/80 dark:border-purple-800/60"
+            type="button"
+            onClick={() => setIsSampleConfirmOpen(true)}
+            className="px-3.5 py-2 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-50 dark:hover:bg-neutral-900"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Load Sample Student Data</span>
+            Load Sample Data
           </button>
 
-          {/* View Welcome Tour */}
           <button
+            type="button"
             onClick={() => setOnboardingModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors border border-slate-200 dark:border-slate-800"
+            className="px-3.5 py-2 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-50 dark:hover:bg-neutral-900"
           >
-            <HelpCircle className="w-3.5 h-3.5" />
-            <span>Welcome Guide</span>
+            Welcome Guide
           </button>
 
-          {/* View Keyboard Shortcuts */}
           <button
+            type="button"
             onClick={() => setShortcutsModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors border border-slate-200 dark:border-slate-800"
+            className="px-3.5 py-2 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-50 dark:hover:bg-neutral-900"
           >
-            <Keyboard className="w-3.5 h-3.5 text-purple-500" />
-            <span>Shortcuts</span>
-            <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-[10px] font-mono">?</kbd>
+            Keyboard Shortcuts
           </button>
         </div>
 
-        {/* Danger Zone: Reset All Data */}
-        <div className="pt-4 border-t border-slate-200 dark:border-slate-800/80 flex items-center justify-between">
-          <div>
-            <span className="text-xs font-bold text-rose-600 dark:text-rose-400 block">
-              Reset Application Data
-            </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Clear all tasks, sessions, and history stored in this browser.
-            </span>
-          </div>
-          <button
-            onClick={() => setIsResetConfirmOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-lg transition-colors"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Reset All Data</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Reset Confirmation Dialog */}
-      {isResetConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="w-full max-w-sm bg-white dark:bg-[#0E1526] rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-2xl">
-            <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400 mb-2">
-              <AlertCircle className="w-5 h-5 shrink-0" />
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                Reset All FocusForge Data?
-              </h3>
+        {/* Danger Zone */}
+        <div className="pt-4 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold text-neutral-950 dark:text-white">
+                Reset Local Workspace
+              </div>
+              <div className="text-xs text-neutral-500">
+                Clears tasks, plans, and session logs stored in this browser.
+              </div>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              This will permanently delete all your study tasks, completed focus sessions, distraction logs, and streak statistics.
-            </p>
-            <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsResetConfirmOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-neutral-300 dark:border-neutral-700 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-900 self-start"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Reset Local Data</span>
+            </button>
+          </div>
+
+          {currentUser && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-neutral-100 dark:border-neutral-800/70">
+              <div>
+                <div className="text-xs font-semibold text-neutral-950 dark:text-white">
+                  Delete Account
+                </div>
+                <div className="text-xs text-neutral-500">
+                  Permanently remove your account, avatar, and all cloud-stored study records.
+                </div>
+              </div>
               <button
-                onClick={() => setIsResetConfirmOpen(false)}
-                className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md"
+                type="button"
+                onClick={() => {
+                  setDeleteError('');
+                  setDeletePassword('');
+                  setDeleteRequiresReauth(false);
+                  setIsDeleteAccountOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded-md self-start"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Account</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <ConfirmDialog
+        isOpen={isSampleConfirmOpen}
+        title="Load sample study data?"
+        description="Replaces current workspace items with 7 days of example tasks, plans, and sessions."
+        confirmLabel="Load Data"
+        onCancel={() => setIsSampleConfirmOpen(false)}
+        onConfirm={() => {
+          loadSampleData();
+          setIsSampleConfirmOpen(false);
+          showToast({ title: 'Sample data loaded', variant: 'success' });
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={isResetConfirmOpen}
+        title="Reset local data?"
+        description="This removes all locally cached tasks, sessions, and daily plans on this browser."
+        confirmLabel="Reset Local Data"
+        tone="destructive"
+        onCancel={() => setIsResetConfirmOpen(false)}
+        onConfirm={() => {
+          resetAllData();
+          setIsResetConfirmOpen(false);
+          showToast({ title: 'Local data reset' });
+        }}
+      />
+
+      {/* Delete Account Modal */}
+      {isDeleteAccountOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !deletingAccount && setIsDeleteAccountOpen(false)}
+        >
+          <div
+            className="animate-ff-modal w-full max-w-sm bg-white dark:bg-[#111111] border border-neutral-200 dark:border-neutral-800 rounded-lg p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <h3 className="text-sm font-semibold">Delete FocusForge Account</h3>
+            </div>
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+              All tasks, focus sessions, study plans, and profile files will be permanently deleted.
+            </p>
+            {deleteError && (
+              <p className="text-xs p-2.5 border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 rounded">
+                {deleteError}
+              </p>
+            )}
+            {deleteRequiresReauth && (
+              <div>
+                <label className="block text-xs font-medium mb-1">Confirm Current Password</label>
+                <input
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="Enter password to confirm"
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-md"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setIsDeleteAccountOpen(false)}
+                disabled={deletingAccount}
+                className="px-3.5 py-1.5 text-xs border border-neutral-200 dark:border-neutral-800 rounded-md disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
-                onClick={() => {
-                  resetAllData();
-                  setIsResetConfirmOpen(false);
-                  setImportStatus({ message: 'All application data has been reset.' });
-                }}
-                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-md transition-colors"
+                onClick={handleDeleteAccountConfirm}
+                disabled={deletingAccount}
+                className="px-3.5 py-1.5 text-xs font-semibold bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded-md disabled:opacity-50"
               >
-                Yes, Reset Everything
+                {deletingAccount ? 'Deleting...' : 'Delete Permanently'}
               </button>
             </div>
           </div>

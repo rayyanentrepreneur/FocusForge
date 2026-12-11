@@ -1,222 +1,499 @@
 {
   "entities": {
-    "TaskEntity": {
-      "title": "TaskEntity",
-      "description": "Represents a student study task with subject, priority, duration, and status.",
+    "UserProfileEntity": {
+      "title": "UserProfileEntity",
+      "description": "User account profile stored at root user document.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_-]+$",
-          "description": "Unique identifier of the task"
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200,
-          "description": "Title of the study task"
-        },
-        "subject": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60,
-          "description": "Subject or academic topic for the task"
-        },
-        "priority": {
-          "type": "string",
-          "enum": ["low", "medium", "high"],
-          "description": "Priority level of the task"
-        },
-        "estimatedDuration": {
-          "type": "number",
-          "description": "Estimated duration in minutes (1 to 1440)"
-        },
-        "deadline": {
-          "type": "string",
-          "maxLength": 30,
-          "description": "Optional deadline date string"
-        },
-        "completed": {
-          "type": "boolean",
-          "description": "Whether the task is completed"
-        },
-        "completedAt": {
-          "type": "string",
-          "maxLength": 50,
-          "description": "ISO timestamp when the task was marked completed"
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 50,
-          "description": "ISO timestamp when task was created"
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 50,
-          "description": "ISO timestamp when task was last updated"
-        },
-        "userId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_-]+$",
-          "description": "Firebase Auth UID of the task owner"
-        }
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "photoURL": { "type": "string", "maxLength": 1024 },
+        "dailyGoalMinutes": { "type": "number" },
+        "weeklyGoalMinutes": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["userId", "email", "updatedAt"]
+    },
+    "TaskEntity": {
+      "title": "TaskEntity",
+      "description": "Study task with optional academic links, subtasks, recurrence, and status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "assignmentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "examId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "taskType": { "type": "string", "enum": ["study", "assignment", "revision"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "estimatedDuration": { "type": "number" },
+        "deadline": { "type": "string", "maxLength": 30 },
+        "plannedDate": { "type": "string", "maxLength": 30 },
+        "subtasks": { "type": "array" },
+        "recurrence": { "type": "string", "enum": ["none", "daily", "weekdays", "weekly"] },
+        "completed": { "type": "boolean" },
+        "completedAt": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
       },
       "required": ["id", "title", "subject", "priority", "estimatedDuration", "completed", "createdAt", "userId"]
     },
-    "FocusSessionEntity": {
-      "title": "FocusSessionEntity",
-      "description": "Represents a completed focus study session or Pomodoro sprint.",
+    "SubjectEntity": {
+      "title": "SubjectEntity",
+      "description": "Academic subject owned by a student.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_-]+$",
-          "description": "Unique identifier of the focus session"
-        },
-        "startTime": {
-          "type": "string",
-          "maxLength": 50,
-          "description": "ISO timestamp when session started"
-        },
-        "endTime": {
-          "type": "string",
-          "maxLength": 50,
-          "description": "ISO timestamp when session finished"
-        },
-        "durationMinutes": {
-          "type": "number",
-          "description": "Duration of focused study in minutes"
-        },
-        "subject": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60,
-          "description": "Subject studied during this session"
-        },
-        "taskId": {
-          "type": "string",
-          "maxLength": 128,
-          "description": "Optional linked task ID"
-        },
-        "taskTitle": {
-          "type": "string",
-          "maxLength": 200,
-          "description": "Optional linked task title"
-        },
-        "distractions": {
-          "type": "array",
-          "description": "Logged distractions during the session"
-        },
-        "completed": {
-          "type": "boolean",
-          "description": "Whether the session completed its target duration"
-        },
-        "mode": {
-          "type": "string",
-          "enum": ["focus", "short_break", "long_break"],
-          "description": "Timer mode of the session"
-        },
-        "userId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_-]+$",
-          "description": "Firebase Auth UID of session owner"
-        }
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "code": { "type": "string", "maxLength": 24 },
+        "teacherName": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "name", "createdAt", "updatedAt", "userId"]
+    },
+    "SyllabusChapterEntity": {
+      "title": "SyllabusChapterEntity",
+      "description": "Chapter inside an academic subject syllabus.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "chapterNumber": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "subjectId", "title", "createdAt", "updatedAt", "userId"]
+    },
+    "SyllabusTopicEntity": {
+      "title": "SyllabusTopicEntity",
+      "description": "Topic inside a syllabus chapter with progress status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["not_started", "learning", "completed"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "subjectId", "chapterId", "title", "status", "createdAt", "updatedAt", "userId"]
+    },
+    "AssignmentEntity": {
+      "title": "AssignmentEntity",
+      "description": "Academic assignment linked to a subject and unified task workflow.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "subjectName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "topicId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "dueDate": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "status": { "type": "string", "enum": ["not_started", "in_progress", "submitted"] },
+        "estimatedDuration": { "type": "number" },
+        "linkedTaskId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "title", "subjectId", "subjectName", "dueDate", "priority", "status", "estimatedDuration", "createdAt", "updatedAt", "userId"]
+    },
+    "TimetableEntryEntity": {
+      "title": "TimetableEntryEntity",
+      "description": "Class timetable slot for a day of the week or specific date.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "subjectName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "teacherName": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 100 },
+        "dayOfWeek": { "type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] },
+        "startTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "endTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "recurring": { "type": "boolean" },
+        "specificDate": { "type": "string", "maxLength": 30 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "subjectId", "subjectName", "dayOfWeek", "startTime", "endTime", "recurring", "createdAt", "updatedAt", "userId"]
+    },
+    "ExamEntity": {
+      "title": "ExamEntity",
+      "description": "Scheduled examination tied to a subject and syllabus chapters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "subjectName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "examDate": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "startTime": { "type": "string", "maxLength": 10 },
+        "maxMarks": { "type": "number" },
+        "location": { "type": "string", "maxLength": 120 },
+        "chapterIds": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "title", "subjectId", "subjectName", "examDate", "chapterIds", "createdAt", "updatedAt", "userId"]
+    },
+    "NoteEntity": {
+      "title": "NoteEntity",
+      "description": "Structured rich-text study note linked optionally to subject, chapter, and topic.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "contentHtml": { "type": "string", "maxLength": 60000 },
+        "plainText": { "type": "string", "maxLength": 40000 },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "topicId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "tags": { "type": "array" },
+        "pinned": { "type": "boolean" },
+        "favorite": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "title", "contentHtml", "plainText", "tags", "pinned", "favorite", "createdAt", "updatedAt", "userId"]
+    },
+    "FlashcardDeckEntity": {
+      "title": "FlashcardDeckEntity",
+      "description": "Deck containing spaced-repetition flashcards.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "tags": { "type": "array" },
+        "cardCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "title", "tags", "createdAt", "updatedAt", "userId"]
+    },
+    "FlashcardEntity": {
+      "title": "FlashcardEntity",
+      "description": "Individual flashcard inside a deck with spaced repetition metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "deckId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "front": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "back": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "explanation": { "type": "string", "maxLength": 4000 },
+        "imageUrl": { "type": "string", "maxLength": 1024 },
+        "imageStoragePath": { "type": "string", "maxLength": 500 },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "orderIndex": { "type": "number" },
+        "lastReviewedAt": { "type": "string", "maxLength": 50 },
+        "nextReviewAt": { "type": "string", "maxLength": 50 },
+        "reviewCount": { "type": "number" },
+        "repetitionState": { "type": "string", "enum": ["new", "learning", "review", "mastered"] },
+        "intervalDays": { "type": "number" },
+        "easeFactor": { "type": "number" },
+        "lastRating": { "type": "string", "enum": ["again", "hard", "good", "easy"] },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "deckId", "front", "back", "orderIndex", "reviewCount", "repetitionState", "intervalDays", "easeFactor", "createdAt", "updatedAt", "userId"]
+    },
+    "ReviewEventEntity": {
+      "title": "ReviewEventEntity",
+      "description": "Immutable review log event recorded when user rates a flashcard.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "deckId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "cardId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "rating": { "type": "string", "enum": ["again", "hard", "good", "easy"] },
+        "reviewedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "deckId", "cardId", "rating", "reviewedAt", "userId"]
+    },
+    "QuizEntity": {
+      "title": "QuizEntity",
+      "description": "Practice quiz or mock test linked to subjects and chapters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "topicId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "timeLimitMinutes": { "type": "number" },
+        "passingPercentage": { "type": "number" },
+        "questionCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "title", "passingPercentage", "createdAt", "updatedAt", "userId"]
+    },
+    "QuizQuestionEntity": {
+      "title": "QuizQuestionEntity",
+      "description": "Individual question belonging to a quiz.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "quizId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "type": { "type": "string", "enum": ["multiple_choice", "true_false", "short_answer"] },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "options": { "type": "array" },
+        "correctAnswer": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "explanation": { "type": "string", "maxLength": 3000 },
+        "marks": { "type": "number" },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "orderIndex": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "quizId", "type", "prompt", "options", "correctAnswer", "marks", "orderIndex", "createdAt", "updatedAt", "userId"]
+    },
+    "QuizAttemptEntity": {
+      "title": "QuizAttemptEntity",
+      "description": "Completed practice quiz attempt with scored breakdown.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "quizId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "quizTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "topicId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "answers": { "type": "array" },
+        "totalMarks": { "type": "number" },
+        "obtainedMarks": { "type": "number" },
+        "percentage": { "type": "number" },
+        "passed": { "type": "boolean" },
+        "correctCount": { "type": "number" },
+        "incorrectCount": { "type": "number" },
+        "unansweredCount": { "type": "number" },
+        "timeTakenSeconds": { "type": "number" },
+        "startedAt": { "type": "string", "maxLength": 50 },
+        "completedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "quizId", "quizTitle", "answers", "totalMarks", "obtainedMarks", "percentage", "passed", "correctCount", "incorrectCount", "unansweredCount", "timeTakenSeconds", "startedAt", "completedAt", "userId"]
+    },
+    "StudyMaterialEntity": {
+      "title": "StudyMaterialEntity",
+      "description": "Study resource file stored in Cloud Storage or external reference link.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "type": { "type": "string", "enum": ["pdf", "image", "document", "youtube", "link"] },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "topicId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "url": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "storagePath": { "type": "string", "maxLength": 500 },
+        "fileName": { "type": "string", "maxLength": 260 },
+        "fileSizeBytes": { "type": "number" },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "title", "type", "url", "pinned", "createdAt", "updatedAt", "userId"]
+    },
+    "FocusSessionEntity": {
+      "title": "FocusSessionEntity",
+      "description": "Completed focus study session or Pomodoro sprint.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "startTime": { "type": "string", "maxLength": 50 },
+        "endTime": { "type": "string", "maxLength": 50 },
+        "durationMinutes": { "type": "number" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "subjectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "chapterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "taskTitle": { "type": "string", "maxLength": 200 },
+        "learningResourceType": { "type": "string", "enum": ["note", "deck", "quiz", "material"] },
+        "learningResourceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "learningResourceTitle": { "type": "string", "maxLength": 200 },
+        "distractions": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "completed": { "type": "boolean" },
+        "mode": { "type": "string", "enum": ["focus", "short_break", "long_break"] },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
       },
       "required": ["id", "startTime", "endTime", "durationMinutes", "subject", "completed", "mode", "userId"]
+    },
+    "DailyPlanEntity": {
+      "title": "DailyPlanEntity",
+      "description": "Daily study schedule, focus goal, and planned study blocks.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 30, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "date": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "goalMinutes": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "activities": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "date", "goalMinutes", "activities", "updatedAt", "userId"]
+    },
+    "DailyStatsEntity": {
+      "title": "DailyStatsEntity",
+      "description": "Aggregated daily productivity snapshot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 30, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "date": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "focusMinutes": { "type": "number" },
+        "sessionsCount": { "type": "number" },
+        "tasksCompleted": { "type": "number" },
+        "goalMinutes": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" }
+      },
+      "required": ["id", "date", "focusMinutes", "sessionsCount", "tasksCompleted", "goalMinutes", "updatedAt", "userId"]
     },
     "UserSettingsEntity": {
       "title": "UserSettingsEntity",
       "description": "User preferences, goals, and timer settings.",
       "type": "object",
       "properties": {
-        "studentName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60,
-          "description": "Display name of student"
-        },
-        "dailyGoalMinutes": {
-          "type": "number",
-          "description": "Target daily study goal in minutes"
-        },
-        "focusDurationMinutes": {
-          "type": "number",
-          "description": "Focus sprint duration in minutes"
-        },
-        "shortBreakMinutes": {
-          "type": "number",
-          "description": "Short break duration in minutes"
-        },
-        "longBreakMinutes": {
-          "type": "number",
-          "description": "Long break duration in minutes"
-        },
-        "longBreakInterval": {
-          "type": "number",
-          "description": "Focus sessions before long break"
-        },
-        "soundEnabled": {
-          "type": "boolean",
-          "description": "Sound chime toggle"
-        },
-        "notificationsEnabled": {
-          "type": "boolean",
-          "description": "Browser push notifications toggle"
-        },
-        "autoStartBreak": {
-          "type": "boolean",
-          "description": "Auto start break toggle"
-        },
-        "autoStartFocus": {
-          "type": "boolean",
-          "description": "Auto start focus toggle"
-        },
-        "theme": {
-          "type": "string",
-          "enum": ["dark", "light"],
-          "description": "UI theme choice"
-        },
-        "onboarded": {
-          "type": "boolean",
-          "description": "Whether onboarding has been completed"
-        },
-        "userId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_-]+$",
-          "description": "Firebase Auth UID of user"
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 50,
-          "description": "ISO timestamp of last update"
-        }
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "dailyGoalMinutes": { "type": "number" },
+        "weeklyGoalMinutes": { "type": "number" },
+        "focusDurationMinutes": { "type": "number" },
+        "shortBreakMinutes": { "type": "number" },
+        "longBreakMinutes": { "type": "number" },
+        "longBreakInterval": { "type": "number" },
+        "soundEnabled": { "type": "boolean" },
+        "notificationsEnabled": { "type": "boolean" },
+        "autoStartBreak": { "type": "boolean" },
+        "autoStartFocus": { "type": "boolean" },
+        "theme": { "type": "string", "enum": ["dark", "light"] },
+        "onboarded": { "type": "boolean" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "updatedAt": { "type": "string", "maxLength": 50 }
       },
       "required": ["studentName", "dailyGoalMinutes", "focusDurationMinutes", "shortBreakMinutes", "longBreakMinutes", "soundEnabled", "theme", "userId"]
     }
   },
   "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfileEntity" },
+      "description": "User account profile document."
+    },
     "/users/{userId}/tasks/{taskId}": {
-      "schema": {
-        "$ref": "TaskEntity"
-      },
-      "description": "User's study tasks, deadlines, and completion states."
+      "schema": { "$ref": "TaskEntity" },
+      "description": "User study tasks, subtasks, recurrence, planned dates, and academic references."
+    },
+    "/users/{userId}/subjects/{subjectId}": {
+      "schema": { "$ref": "SubjectEntity" },
+      "description": "Academic subjects owned by the student."
+    },
+    "/users/{userId}/subjects/{subjectId}/chapters/{chapterId}": {
+      "schema": { "$ref": "SyllabusChapterEntity" },
+      "description": "Syllabus chapters belonging to a subject."
+    },
+    "/users/{userId}/subjects/{subjectId}/chapters/{chapterId}/topics/{topicId}": {
+      "schema": { "$ref": "SyllabusTopicEntity" },
+      "description": "Syllabus topics belonging to a chapter."
+    },
+    "/users/{userId}/assignments/{assignmentId}": {
+      "schema": { "$ref": "AssignmentEntity" },
+      "description": "Academic assignments tied to subjects and unified with tasks."
+    },
+    "/users/{userId}/timetable/{classId}": {
+      "schema": { "$ref": "TimetableEntryEntity" },
+      "description": "Weekly and date-specific class timetable entries."
+    },
+    "/users/{userId}/exams/{examId}": {
+      "schema": { "$ref": "ExamEntity" },
+      "description": "Upcoming and past examinations tied to subject syllabus chapters."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "NoteEntity" },
+      "description": "Structured study notes linked to subjects, chapters, and topics."
+    },
+    "/users/{userId}/flashcardDecks/{deckId}": {
+      "schema": { "$ref": "FlashcardDeckEntity" },
+      "description": "Flashcard decks organized by subject and chapter."
+    },
+    "/users/{userId}/flashcardDecks/{deckId}/cards/{cardId}": {
+      "schema": { "$ref": "FlashcardEntity" },
+      "description": "Spaced-repetition flashcards within a deck."
+    },
+    "/users/{userId}/reviewEvents/{reviewId}": {
+      "schema": { "$ref": "ReviewEventEntity" },
+      "description": "Flashcard review events logged when rating cards."
+    },
+    "/users/{userId}/quizzes/{quizId}": {
+      "schema": { "$ref": "QuizEntity" },
+      "description": "Practice quizzes and timed tests."
+    },
+    "/users/{userId}/quizzes/{quizId}/questions/{questionId}": {
+      "schema": { "$ref": "QuizQuestionEntity" },
+      "description": "Questions belonging to a quiz."
+    },
+    "/users/{userId}/quizAttempts/{attemptId}": {
+      "schema": { "$ref": "QuizAttemptEntity" },
+      "description": "Completed quiz attempts and scored question breakdowns."
+    },
+    "/users/{userId}/studyMaterials/{materialId}": {
+      "schema": { "$ref": "StudyMaterialEntity" },
+      "description": "Uploaded PDF/image/document materials and validated external links."
     },
     "/users/{userId}/sessions/{sessionId}": {
-      "schema": {
-        "$ref": "FocusSessionEntity"
-      },
-      "description": "User's recorded focus sessions and Pomodoro history."
+      "schema": { "$ref": "FocusSessionEntity" },
+      "description": "User focus sessions and Pomodoro history."
+    },
+    "/users/{userId}/dailyPlans/{planId}": {
+      "schema": { "$ref": "DailyPlanEntity" },
+      "description": "User daily study schedules and planned activities."
+    },
+    "/users/{userId}/dailyStats/{dateId}": {
+      "schema": { "$ref": "DailyStatsEntity" },
+      "description": "User daily aggregated productivity telemetry."
     },
     "/users/{userId}/settings/{settingId}": {
-      "schema": {
-        "$ref": "UserSettingsEntity"
-      },
-      "description": "User's configuration settings, study goals, and timer preferences."
+      "schema": { "$ref": "UserSettingsEntity" },
+      "description": "User configuration settings, study goals, and timer preferences."
     }
   }
 }

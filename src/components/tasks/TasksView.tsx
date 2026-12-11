@@ -1,33 +1,34 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Calendar,
   Check,
-  Clock,
-  Filter,
-  MoreVertical,
+  ChevronDown,
+  ChevronRight,
+  Edit2,
   Play,
   Plus,
+  Repeat,
   Search,
   Trash2,
-  Edit2,
-  AlertCircle,
-  Tag,
 } from 'lucide-react';
 import { Task, TaskFilter, TaskSort } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useToast } from '../../context/ToastContext';
 import { TaskModal } from './TaskModal';
-import { getSubjectColor } from '../../utils/storage';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { formatDateKey } from '../../utils/analytics';
 
 export const TasksView: React.FC = () => {
   const {
     tasks,
     subjects,
     toggleTask,
+    updateTask,
+    toggleSubtask,
     deleteTask,
     startTimerForTask,
-    setQuickNewTaskModalOpen,
   } = useApp();
 
+  const { showToast } = useToast();
   const [activeFilter, setActiveFilter] = useState<TaskFilter>('all');
   const [selectedSubject, setSelectedSubject] = useState<string>('all');
   const [sortBy, setSortBy] = useState<TaskSort>('priority');
@@ -35,148 +36,158 @@ export const TasksView: React.FC = () => {
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
 
-  // Filter & Sort tasks
+  const todayKey = formatDateKey(new Date());
+
   const filteredTasks = useMemo(() => {
     return tasks
       .filter((task) => {
-        // Search query
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase();
           const matchTitle = task.title.toLowerCase().includes(q);
           const matchSub = task.subject.toLowerCase().includes(q);
-          if (!matchTitle && !matchSub) return false;
+          const matchDesc = task.description?.toLowerCase().includes(q);
+          if (!matchTitle && !matchSub && !matchDesc) return false;
         }
 
-        // Status Filter
-        if (activeFilter === 'pending' && task.completed) return false;
-        if (activeFilter === 'completed' && !task.completed) return false;
-        if (activeFilter === 'high_priority' && task.priority !== 'high') return false;
+        if (activeFilter === 'today') {
+          const isDueToday = task.deadline === todayKey || task.plannedDate === todayKey;
+          if (!isDueToday || task.completed) return false;
+        } else if (activeFilter === 'upcoming') {
+          const targetDate = task.plannedDate || task.deadline;
+          if (!targetDate || targetDate <= todayKey || task.completed) return false;
+        } else if (activeFilter === 'completed') {
+          if (!task.completed) return false;
+        } else if (activeFilter === 'pending') {
+          if (task.completed) return false;
+        } else if (activeFilter === 'high_priority') {
+          if (task.priority !== 'high' || task.completed) return false;
+        }
 
-        // Subject Filter
         if (selectedSubject !== 'all' && task.subject !== selectedSubject) return false;
 
         return true;
       })
       .sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
         if (sortBy === 'priority') {
-          const priorityWeights = { high: 3, medium: 2, low: 1 };
-          return priorityWeights[b.priority] - priorityWeights[a.priority];
+          const weights = { high: 3, medium: 2, low: 1 };
+          return weights[b.priority] - weights[a.priority];
         }
         if (sortBy === 'deadline') {
-          if (!a.deadline) return 1;
-          if (!b.deadline) return -1;
-          return a.deadline.localeCompare(b.deadline);
+          const ad = a.deadline || a.plannedDate;
+          const bd = b.deadline || b.plannedDate;
+          if (!ad) return 1;
+          if (!bd) return -1;
+          return ad.localeCompare(bd);
         }
         if (sortBy === 'duration') {
           return b.estimatedDuration - a.estimatedDuration;
         }
-        if (sortBy === 'created') {
-          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-        }
-        return 0;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       });
-  }, [tasks, activeFilter, selectedSubject, sortBy, searchQuery]);
+  }, [tasks, activeFilter, selectedSubject, sortBy, searchQuery, todayKey]);
 
-  // Overall completion metrics
   const totalTasks = tasks.length;
-  const completedTasks = tasks.filter((t) => t.completed).length;
-  const completionPercentage = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+  const completedCount = tasks.filter((t) => t.completed).length;
+  const completionPercentage = totalTasks > 0 ? Math.round((completedCount / totalTasks) * 100) : 0;
 
-  const handleOpenEdit = (task: Task) => {
-    setEditingTask(task);
-    setIsModalOpen(true);
+  const selectedVisibleTasks = filteredTasks.filter((t) => selectedIds[t.id]);
+  const selectedCount = selectedVisibleTasks.length;
+  const allVisibleSelected = filteredTasks.length > 0 && selectedCount === filteredTasks.length;
+
+  const toggleExpand = (id: string) => {
+    setExpandedTaskIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleOpenAdd = () => {
-    setEditingTask(null);
-    setIsModalOpen(true);
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const formatDeadlineText = (deadlineStr?: string) => {
-    if (!deadlineStr) return null;
-    const deadline = new Date(deadlineStr + 'T23:59:59');
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds({});
+    } else {
+      const next: Record<string, boolean> = {};
+      filteredTasks.forEach((t) => {
+        next[t.id] = true;
+      });
+      setSelectedIds(next);
+    }
+  };
 
-    const diffDays = Math.ceil((deadline.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  const handleBulkComplete = (complete: boolean) => {
+    let changed = 0;
+    selectedVisibleTasks.forEach((t) => {
+      if (t.completed !== complete) {
+        updateTask({ ...t, completed: complete });
+        changed++;
+      }
+    });
+    setSelectedIds({});
+    showToast({
+      title: complete
+        ? `Marked ${changed || selectedCount} task${selectedCount === 1 ? '' : 's'} complete`
+        : `Marked ${changed || selectedCount} task${selectedCount === 1 ? '' : 's'} pending`,
+      variant: 'success',
+    });
+  };
 
-    if (diffDays < 0) {
-      return { text: `Overdue by ${Math.abs(diffDays)}d`, isOverdue: true };
-    }
-    if (diffDays === 0) {
-      return { text: 'Due today', isToday: true };
-    }
-    if (diffDays === 1) {
-      return { text: 'Due tomorrow' };
-    }
-    return { text: `Due in ${diffDays}d` };
+  const handleConfirmBulkDelete = () => {
+    const count = selectedVisibleTasks.length;
+    selectedVisibleTasks.forEach((t) => deleteTask(t.id));
+    setSelectedIds({});
+    setBulkDeleteOpen(false);
+    showToast({ title: `Deleted ${count} task${count === 1 ? '' : 's'}` });
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6">
-      {/* Top Title & Header Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="p-4 sm:p-8 lg:p-10 max-w-6xl mx-auto space-y-6 animate-ff-fade-up">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-neutral-200 dark:border-neutral-800">
         <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Study Tasks
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-neutral-950 dark:text-white">
+            Tasks
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Organize academic goals, set priority, and launch focused study sprints.
+          <p className="text-xs sm:text-sm text-neutral-500 mt-1 font-mono tabular-nums">
+            {completedCount} of {totalTasks} completed ({completionPercentage}%)
           </p>
         </div>
 
         <button
-          onClick={handleOpenAdd}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-500 rounded-lg shadow-sm shadow-purple-900/30 transition-all hover:scale-[1.01] active:scale-[0.99] whitespace-nowrap"
+          onClick={() => {
+            setEditingTask(null);
+            setIsModalOpen(true);
+          }}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 hover:bg-neutral-800 dark:hover:bg-neutral-200 rounded-md transition-colors min-h-[42px]"
         >
           <Plus className="w-4 h-4" />
-          <span>Add Study Task</span>
-          <kbd className="text-[10px] ml-0.5 px-1.5 py-0.5 rounded bg-purple-700/80 font-mono text-purple-100 uppercase tracking-wider hidden sm:inline">N</kbd>
+          <span>New Task</span>
         </button>
       </div>
 
-      {/* Progress & Quick Stats Card */}
-      <div className="p-4 sm:p-5 rounded-xl bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800/80 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Task Completion Progress
-            </span>
-            <span className="text-slate-400 dark:text-slate-600">·</span>
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-              {completedTasks} of {totalTasks} finished
-            </span>
-          </div>
-          <span className="text-xs font-mono font-bold tabular-nums text-purple-600 dark:text-purple-400">
-            {completionPercentage}% completed
-          </span>
-        </div>
-        <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-gradient-to-r from-purple-500 via-indigo-500 to-blue-500 rounded-full transition-all duration-500"
-            style={{ width: `${completionPercentage}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Control Bar: Filters, Search, Subject, Sort */}
+      {/* Filters & Search */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        {/* Segmented Filter Controls */}
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900/80 rounded-lg border border-slate-200 dark:border-slate-800 overflow-x-auto shrink-0">
-          {[
-            { id: 'all' as const, label: 'All Tasks' },
-            { id: 'pending' as const, label: 'Pending' },
-            { id: 'completed' as const, label: 'Completed' },
-            { id: 'high_priority' as const, label: 'High Priority' },
-          ].map((tab) => (
+        <div className="flex items-center gap-1 p-1 bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-md overflow-x-auto">
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'today', label: 'Today' },
+              { id: 'upcoming', label: 'Upcoming' },
+              { id: 'completed', label: 'Completed' },
+              { id: 'high_priority', label: 'High Priority' },
+            ] as { id: TaskFilter; label: string }[]
+          ).map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveFilter(tab.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
                 activeFilter === tab.id
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950'
+                  : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white'
               }`}
             >
               {tab.label}
@@ -184,27 +195,24 @@ export const TasksView: React.FC = () => {
           ))}
         </div>
 
-        {/* Search, Subject Filter & Sort Dropdowns */}
         <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          {/* Search */}
-          <div className="relative flex-1 sm:w-48">
+          <div className="relative flex-1 sm:w-52">
+            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2.5 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search tasks..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:border-purple-500"
+              className="w-full pl-8 pr-3 py-2 text-xs bg-white dark:bg-[#111111] border border-neutral-200 dark:border-neutral-800 rounded-md focus:outline-none focus:border-neutral-950 dark:focus:border-neutral-300"
             />
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
           </div>
 
-          {/* Subject Filter */}
           <select
             value={selectedSubject}
             onChange={(e) => setSelectedSubject(e.target.value)}
-            className="px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
+            className="px-3 py-2 text-xs bg-white dark:bg-[#111111] border border-neutral-200 dark:border-neutral-800 rounded-md"
           >
-            <option value="all">All Subjects</option>
+            <option value="all">All Categories</option>
             {subjects.map((sub) => (
               <option key={sub} value={sub}>
                 {sub}
@@ -212,40 +220,85 @@ export const TasksView: React.FC = () => {
             ))}
           </select>
 
-          {/* Sort By */}
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as TaskSort)}
-            className="px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
+            className="px-3 py-2 text-xs bg-white dark:bg-[#111111] border border-neutral-200 dark:border-neutral-800 rounded-md"
           >
-            <option value="priority">Priority</option>
-            <option value="deadline">Deadline</option>
-            <option value="duration">Duration</option>
-            <option value="created">Recently Added</option>
+            <option value="priority">Sort: Priority</option>
+            <option value="deadline">Sort: Due Date</option>
+            <option value="duration">Sort: Duration</option>
+            <option value="created">Sort: Newest</option>
           </select>
         </div>
       </div>
 
-      {/* Task List */}
-      <div className="space-y-2.5">
-        {filteredTasks.length === 0 ? (
-          <div className="p-12 text-center rounded-2xl bg-white dark:bg-[#0E1526] border border-slate-200 dark:border-slate-800/80">
-            <div className="w-12 h-12 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center mx-auto mb-3">
-              <Check className="w-6 h-6" />
+      {/* Bulk Selection Bar */}
+      {filteredTasks.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border border-neutral-200 dark:border-neutral-800 rounded-md bg-neutral-50 dark:bg-neutral-950 text-xs">
+          <label className="inline-flex items-center gap-2 cursor-pointer text-neutral-700 dark:text-neutral-300">
+            <input
+              type="checkbox"
+              checked={allVisibleSelected}
+              onChange={toggleSelectAllVisible}
+              className="accent-neutral-950 dark:accent-white"
+            />
+            <span>
+              {selectedCount > 0
+                ? `${selectedCount} task${selectedCount === 1 ? '' : 's'} selected`
+                : `Select all (${filteredTasks.length})`}
+            </span>
+          </label>
+
+          {selectedCount > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                onClick={() => handleBulkComplete(true)}
+                className="px-2.5 py-1.5 border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111111] rounded hover:bg-neutral-100 dark:hover:bg-neutral-900 font-medium"
+              >
+                Mark Complete
+              </button>
+              <button
+                onClick={() => handleBulkComplete(false)}
+                className="px-2.5 py-1.5 border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111111] rounded hover:bg-neutral-100 dark:hover:bg-neutral-900 font-medium"
+              >
+                Mark Pending
+              </button>
+              <button
+                onClick={() => setBulkDeleteOpen(true)}
+                className="px-2.5 py-1.5 bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded font-medium"
+              >
+                Delete Selected
+              </button>
+              <button
+                onClick={() => setSelectedIds({})}
+                className="px-2 py-1.5 text-neutral-500 hover:text-neutral-950 dark:hover:text-white"
+              >
+                Clear
+              </button>
             </div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          )}
+        </div>
+      )}
+
+      {/* Task List */}
+      <div className="border border-neutral-200 dark:border-neutral-800 rounded-lg divide-y divide-neutral-200 dark:divide-neutral-800 bg-white dark:bg-[#111111]">
+        {filteredTasks.length === 0 ? (
+          <div className="p-12 text-center space-y-3">
+            <p className="text-sm font-medium text-neutral-900 dark:text-white">
               {searchQuery || activeFilter !== 'all' || selectedSubject !== 'all'
-                ? 'No matching tasks found'
-                : 'No study tasks logged yet'}
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1 mb-4">
-              {searchQuery || activeFilter !== 'all' || selectedSubject !== 'all'
-                ? 'Try clearing your filters or search term to see more tasks.'
-                : 'Add tasks with duration estimates so you can link them to your focus sessions.'}
+                ? 'No tasks match your current view'
+                : 'No tasks created yet'}
+            </p>
+            <p className="text-xs text-neutral-500 max-w-sm mx-auto">
+              Create a task with subtasks, due dates, and duration estimates to connect directly to focus sessions.
             </p>
             <button
-              onClick={handleOpenAdd}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-500 rounded-lg transition-colors"
+              onClick={() => {
+                setEditingTask(null);
+                setIsModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 rounded-md"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Create Task</span>
@@ -253,169 +306,222 @@ export const TasksView: React.FC = () => {
           </div>
         ) : (
           filteredTasks.map((task) => {
-            const deadlineInfo = formatDeadlineText(task.deadline);
-            const subjectColor = getSubjectColor(task.subject);
+            const hasSubtasks = Boolean(task.subtasks && task.subtasks.length > 0);
+            const doneSubtasks = task.subtasks?.filter((s) => s.completed).length || 0;
+            const isExpanded = Boolean(expandedTaskIds[task.id]);
+            const isSelected = Boolean(selectedIds[task.id]);
 
             return (
               <div
                 key={task.id}
-                className={`group p-4 rounded-xl bg-white dark:bg-[#0E1526] border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                  task.completed
-                    ? 'border-slate-200 dark:border-slate-800/50 opacity-70 bg-slate-50/50 dark:bg-[#0B0F19]/40'
-                    : 'border-slate-200 dark:border-slate-800/80 hover:border-purple-300 dark:hover:border-purple-700/60 shadow-xs'
+                className={`p-4 sm:px-5 space-y-3 transition-colors ${
+                  isSelected ? 'bg-neutral-50 dark:bg-neutral-900/50' : ''
                 }`}
               >
-                {/* Left: Checkbox + Title + Metadata */}
-                <div className="flex items-start gap-3.5 flex-1 min-w-0">
-                  <button
-                    onClick={() => toggleTask(task.id)}
-                    className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center transition-colors shrink-0 ${
-                      task.completed
-                        ? 'bg-purple-600 border-purple-600 text-white'
-                        : 'border-slate-300 dark:border-slate-700 hover:border-purple-500 dark:hover:border-purple-500 bg-white dark:bg-slate-900'
-                    }`}
-                    aria-label={task.completed ? 'Mark pending' : 'Mark completed'}
-                  >
-                    {task.completed && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                  </button>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelect(task.id)}
+                      aria-label={`Select ${task.title}`}
+                      className="mt-1 accent-neutral-950 dark:accent-white shrink-0"
+                    />
 
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={`text-sm font-semibold truncate ${
+                    <button
+                      onClick={() => toggleTask(task.id)}
+                      aria-label={task.completed ? 'Mark pending' : 'Mark completed'}
+                      className={`mt-0.5 w-5 h-5 rounded border flex items-center justify-center shrink-0 transition-colors ${
                         task.completed
-                          ? 'line-through text-slate-400 dark:text-slate-500'
-                          : 'text-slate-900 dark:text-white'
+                          ? 'bg-neutral-950 border-neutral-950 text-white dark:bg-white dark:border-white dark:text-neutral-950'
+                          : 'border-neutral-300 dark:border-neutral-700 hover:border-neutral-950 dark:hover:border-neutral-300'
                       }`}
                     >
-                      {task.title}
-                    </p>
+                      {task.completed && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                    </button>
 
-                    {/* Clean unboxed metadata with typographic separators */}
-                    <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-1 flex-wrap">
-                      {/* Subject with subtle color indicator */}
-                      <span className="flex items-center gap-1.5 font-medium" style={{ color: subjectColor }}>
-                        <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: subjectColor }} />
-                        {task.subject}
-                      </span>
-                      <span aria-hidden="true">·</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-sm font-medium ${
+                            task.completed
+                              ? 'line-through text-neutral-400'
+                              : 'text-neutral-950 dark:text-white'
+                          }`}
+                        >
+                          {task.title}
+                        </span>
+                      </div>
 
-                      {/* Priority unboxed label */}
-                      <span
-                        className={`font-medium capitalize ${
-                          task.priority === 'high'
-                            ? 'text-rose-600 dark:text-rose-400 font-semibold'
-                            : task.priority === 'medium'
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-slate-500'
-                        }`}
-                      >
-                        {task.priority} Priority
-                      </span>
-                      <span aria-hidden="true">·</span>
-
-                      {/* Estimated Duration */}
-                      <span className="font-mono tabular-nums flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-slate-400" />
-                        {task.estimatedDuration}m
-                      </span>
-
-                      {/* Deadline if present */}
-                      {deadlineInfo && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span
-                            className={`font-mono tabular-nums flex items-center gap-1 ${
-                              deadlineInfo.isOverdue
-                                ? 'text-rose-600 dark:text-rose-400 font-bold'
-                                : deadlineInfo.isToday
-                                ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                                : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            <Calendar className="w-3 h-3" />
-                            {deadlineInfo.text}
-                          </span>
-                        </>
+                      {task.description && (
+                        <p className="text-xs text-neutral-500 mt-1 line-clamp-2">
+                          {task.description}
+                        </p>
                       )}
+
+                      <div className="flex items-center gap-2 text-xs text-neutral-500 mt-1.5 flex-wrap">
+                        <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                          {task.subject}
+                        </span>
+                        {task.taskType === 'assignment' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                              Assignment
+                            </span>
+                          </>
+                        )}
+                        {task.taskType === 'revision' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                              Revision
+                            </span>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span className="capitalize">
+                          {task.priority} priority
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">{task.estimatedDuration}m</span>
+                        {task.deadline && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums">Due {task.deadline}</span>
+                          </>
+                        )}
+                        {task.plannedDate && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums">Planned {task.plannedDate}</span>
+                          </>
+                        )}
+                        {task.recurrence && task.recurrence !== 'none' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 capitalize">
+                              <Repeat className="w-3 h-3" />
+                              {task.recurrence}
+                            </span>
+                          </>
+                        )}
+                        {hasSubtasks && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <button
+                              onClick={() => toggleExpand(task.id)}
+                              className="inline-flex items-center gap-1 font-mono text-neutral-700 dark:text-neutral-300 hover:underline"
+                            >
+                              {isExpanded ? (
+                                <ChevronDown className="w-3 h-3" />
+                              ) : (
+                                <ChevronRight className="w-3 h-3" />
+                              )}
+                              <span>
+                                {doneSubtasks}/{task.subtasks!.length} subtasks
+                              </span>
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                    {!task.completed && (
+                      <button
+                        onClick={() => startTimerForTask(task)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-neutral-200 dark:border-neutral-800 rounded-md hover:bg-neutral-950 hover:text-white dark:hover:bg-white dark:hover:text-neutral-950 transition-colors"
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>Focus</span>
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        setEditingTask(task);
+                        setIsModalOpen(true);
+                      }}
+                      className="p-2 text-neutral-400 hover:text-neutral-950 dark:hover:text-white rounded"
+                      aria-label="Edit task"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => setTaskToDelete(task)}
+                      className="p-2 text-neutral-400 hover:text-neutral-950 dark:hover:text-white rounded"
+                      aria-label="Delete task"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
 
-                {/* Right: Actions */}
-                <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                  {/* Focus on this task button */}
-                  {!task.completed && (
-                    <button
-                      onClick={() => startTimerForTask(task)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/40 rounded-lg border border-purple-200/80 dark:border-purple-800/40 transition-colors whitespace-nowrap"
-                    >
-                      <Play className="w-3 h-3 fill-purple-600 text-purple-600 dark:fill-purple-400 dark:text-purple-400" />
-                      <span>Focus</span>
-                    </button>
-                  )}
-
-                  {/* Edit */}
-                  <button
-                    onClick={() => handleOpenEdit(task)}
-                    className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                    aria-label="Edit task"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-
-                  {/* Delete */}
-                  <button
-                    onClick={() => setTaskToDelete(task)}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                    aria-label="Delete task"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {/* Expandable Subtasks Checklist */}
+                {hasSubtasks && isExpanded && (
+                  <div className="pl-12 space-y-1.5 pt-1">
+                    {task.subtasks!.map((st) => (
+                      <button
+                        key={st.id}
+                        onClick={() => toggleSubtask(task.id, st.id)}
+                        className="flex items-center gap-2.5 text-xs text-left w-full py-1 hover:text-neutral-950 dark:hover:text-white"
+                      >
+                        <span
+                          className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                            st.completed
+                              ? 'bg-neutral-950 border-neutral-950 text-white dark:bg-white dark:border-white dark:text-neutral-950'
+                              : 'border-neutral-300 dark:border-neutral-700'
+                          }`}
+                        >
+                          {st.completed && <Check className="w-3 h-3" />}
+                        </span>
+                        <span className={st.completed ? 'line-through text-neutral-400' : ''}>
+                          {st.title}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })
         )}
       </div>
 
-      {/* Task Creation & Edit Modal */}
       <TaskModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         taskToEdit={editingTask}
       />
 
-      {/* Delete Confirmation Dialog */}
-      {taskToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="w-full max-w-sm bg-white dark:bg-[#0E1526] rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-2xl">
-            <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400 mb-2">
-              <AlertCircle className="w-5 h-5 shrink-0" />
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Delete Task?</h3>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              Are you sure you want to delete <span className="font-semibold text-slate-800 dark:text-slate-200">"{taskToDelete.title}"</span>? This action cannot be undone.
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={() => setTaskToDelete(null)}
-                className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  deleteTask(taskToDelete.id);
-                  setTaskToDelete(null);
-                }}
-                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-md transition-colors"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        isOpen={Boolean(taskToDelete)}
+        title="Delete Task"
+        description={
+          taskToDelete
+            ? `Delete "${taskToDelete.title}"? This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (taskToDelete) {
+            deleteTask(taskToDelete.id);
+            showToast({ title: 'Task deleted' });
+          }
+          setTaskToDelete(null);
+        }}
+        onCancel={() => setTaskToDelete(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={bulkDeleteOpen}
+        title="Delete Selected Tasks"
+        description={`Delete ${selectedCount} selected task${selectedCount === 1 ? '' : 's'}? This action cannot be undone.`}
+        confirmLabel="Delete All"
+        onConfirm={handleConfirmBulkDelete}
+        onCancel={() => setBulkDeleteOpen(false)}
+      />
     </div>
   );
 };
